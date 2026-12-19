@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, Suspense } from "react";
+import { wardrobeImageSrc } from "@/lib/wardrobeImage";
+import React, { useState, useEffect, useRef, Suspense } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -8,7 +9,7 @@ import { useAvatarStore } from "@/stores/avatarStore";
 import { useStudioStore } from "@/stores/studioStore";
 import { wardrobeMappingService } from "@/modules/3d-virtual-studio/services/wardrobeMappingService";
 import { WardrobeItemDto, GarmentSlot } from "@/types";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
   User,
@@ -32,6 +33,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { fetchAvailableWardrobe } from "@/lib/fetchAvailableWardrobe";
 
 // Dynamically import Three.js Studio Canvas without SSR
 const StudioCanvas = dynamic(
@@ -99,42 +101,58 @@ function VirtualStudioContent() {
   // Local UI State
   const [activeSideTab, setActiveSideTab] = useState<"layers" | "wardrobe" | "avatar" | "lighting">("layers");
   const [wardrobeCategory, setWardrobeCategory] = useState<string>("ALL");
-  const [wardrobeItems, setWardrobeItems] = useState<WardrobeItemDto[]>([]);
+  const [wardrobe, setWardrobe] = useState<WardrobeItemDto[] | null>(null);
+  const wardrobeItems = wardrobe ?? [];
   const [isLoadingWardrobe, setIsLoadingWardrobe] = useState<boolean>(false);
+  const [wardrobeError, setWardrobeError] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
   const [is2DMode, setIs2DMode] = useState<boolean>(false);
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [saveError, setSaveError] = useState<string | null>(null);
   const [outfitTitle, setOutfitTitle] = useState("Virtual Studio Ensemble");
 
   const isFemale = currentProfile?.gender === "FEMALE";
+  const itemsParam = searchParams.get("items");
+  const outfitId = searchParams.get("outfitId");
+  const loadedItemsParam = useRef<string | null>(null);
+  const avatarGender = isFemale ? "FEMALE" : "MALE";
+  const avatarGenderRef = useRef<"MALE" | "FEMALE">(avatarGender);
+  avatarGenderRef.current = avatarGender;
 
   // 1. Fetch Wardrobe Inventory
   useEffect(() => {
+    const controller = new AbortController();
     const fetchItems = async () => {
       setIsLoadingWardrobe(true);
       try {
-        const res = await fetch("/api/wardrobe?status=AVAILABLE&limit=100");
-        if (res.ok) {
-          const data = await res.json();
-          setWardrobeItems(data.items || []);
-        }
+        const items = await fetchAvailableWardrobe(controller.signal);
+        if (!controller.signal.aborted) setWardrobe(items);
       } catch (err) {
-        console.error("Failed to load wardrobe in studio:", err);
+        if (!controller.signal.aborted) setWardrobeError("Could not load your wardrobe.");
       } finally {
-        setIsLoadingWardrobe(false);
+        if (!controller.signal.aborted) setIsLoadingWardrobe(false);
       }
     };
-    fetchItems();
+    void fetchItems();
+    return () => controller.abort();
   }, []);
 
   // 2. Consume Outfits from URL Query Parameters (?items=id1,id2,...)
   useEffect(() => {
-    const itemsParam = searchParams.get("items");
-    if (!itemsParam || wardrobeItems.length === 0) return;
+    if (outfitId) return;
+    if (!itemsParam) {
+      loadedItemsParam.current = null;
+      return;
+    }
+    if (!wardrobe || loadedItemsParam.current === itemsParam) return;
+    loadedItemsParam.current = itemsParam;
+    clearGarments();
+    const byId = new Map(wardrobe.map((item) => [item.id, item]));
+    const targetIds = itemsParam.split(",").map((s) => s.trim()).filter(Boolean);
+    setImportError(targetIds.some((id) => !byId.has(id)) ? "Some outfit pieces are no longer available." : null);
 
-    const targetIds = itemsParam.split(",").map((s) => s.trim());
     targetIds.forEach((id) => {
-      const found = wardrobeItems.find((w) => w.id === id);
+      const found = byId.get(id);
       if (found) {
         const renderItem = wardrobeMappingService.mapWardrobeItemTo3D(
           found,
@@ -143,7 +161,35 @@ function VirtualStudioContent() {
         setGarmentForSlot(renderItem.slot, renderItem);
       }
     });
-  }, [searchParams, wardrobeItems, isFemale, setGarmentForSlot]);
+  }, [outfitId, itemsParam, wardrobe, isFemale, clearGarments, setGarmentForSlot]);
+
+  useEffect(() => {
+    if (!outfitId) return;
+    const controller = new AbortController();
+    clearGarments();
+    setImportError(null);
+    async function importOutfit() {
+      try {
+        const response = await fetch(`/api/outfits/${encodeURIComponent(outfitId!)}`, {
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("Could not open this saved outfit.");
+        const saved: { title: string; items: Array<{ slot: GarmentSlot; wardrobeItem: WardrobeItemDto }> } =
+          await response.json();
+        if (controller.signal.aborted) return;
+        setOutfitTitle(saved.title);
+        if (!saved.items.length) setImportError("This outfit has no remaining wardrobe pieces.");
+        for (const { wardrobeItem, slot } of saved.items) {
+          const garment = wardrobeMappingService.mapWardrobeItemTo3D(wardrobeItem, avatarGenderRef.current);
+          setGarmentForSlot(slot, { ...garment, slot });
+        }
+      } catch {
+        if (!controller.signal.aborted) setImportError("Could not open this saved outfit.");
+      }
+    }
+    void importOutfit();
+    return () => controller.abort();
+  }, [outfitId, clearGarments, setGarmentForSlot]);
 
   // Equip garment handler
   const handleEquipGarment = (item: WardrobeItemDto) => {
@@ -179,19 +225,19 @@ function VirtualStudioContent() {
 
   // Save Equipped 3D Outfit to Database
   const handleSaveEquippedOutfit = async () => {
-    const equipped = Object.values(activeGarments).filter(Boolean);
+    const equipped = Object.values(activeGarments).filter((garment) => garment !== null);
     if (equipped.length === 0) return;
 
     setSaveStatus("saving");
     setSaveError(null);
     try {
-      const itemsPayload = equipped.map((g: any) => ({
-        wardrobeItemId: g.wardrobeItemId || g.id,
-        slot: g.slot,
-        layerIndex: g.slot === "OUTER_TOP" ? 1 : 0,
+      const itemsPayload = equipped.map((garment) => ({
+        wardrobeItemId: garment.wardrobeItemId,
+        slot: garment.slot,
+        layerIndex: garment.slot === "OUTER_TOP" ? 1 : 0,
       }));
 
-      const res = await fetch("/api/outfits", {
+      const res = await fetch("/api/custom-outfits", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -199,7 +245,6 @@ function VirtualStudioContent() {
           occasion: "CASUAL_OUTING",
           formality: "SMART_CASUAL",
           season: "ALL_SEASON",
-          compatibilityScore: 0.95,
           items: itemsPayload,
         }),
       });
@@ -217,10 +262,10 @@ function VirtualStudioContent() {
           setSaveError(null);
         }, 4000);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Save outfit error:", err);
       setSaveStatus("error");
-      setSaveError(err.message || "Failed to save outfit ensemble.");
+      setSaveError(err instanceof Error ? err.message : "Failed to save outfit ensemble.");
       setTimeout(() => {
         setSaveStatus("idle");
         setSaveError(null);
@@ -248,16 +293,11 @@ function VirtualStudioContent() {
       <div className="h-14 px-4 sm:px-6 border-b border-[#2a2624] bg-[#1a1716]/95 backdrop-blur-md flex items-center justify-between z-20">
         {/* Title, Back to Dashboard & Dev Architecture Label */}
         <div className="flex items-center gap-3">
-          <Link href="/dashboard">
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-8 px-2.5 text-xs text-stone-300 hover:text-white hover:bg-[#282320] flex items-center gap-1.5 border border-[#38322e]"
-              title="Return to Dashboard"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Dashboard</span>
-            </Button>
+          <Link href="/dashboard" title="Return to Dashboard"
+            className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "h-8 px-2.5 text-xs text-stone-300 hover:text-white hover:bg-[#282320] flex items-center gap-1.5 border border-[#38322e]")}
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Dashboard</span>
           </Link>
 
           <div className="h-8 w-8 rounded-lg bg-charcoal text-cream border border-[#3d3734] flex items-center justify-center">
@@ -361,6 +401,7 @@ function VirtualStudioContent() {
       </div>
 
       {/* Main Workspace Body */}
+      {importError && <p role="alert" className="px-4 py-2 text-xs text-rose-300">{importError}</p>}
       <div className="flex-1 flex overflow-hidden relative">
         {/* Central 3D Canvas Viewport */}
         <div className="flex-1 h-full relative">
@@ -580,6 +621,8 @@ function VirtualStudioContent() {
                     <RefreshCw className="h-5 w-5 animate-spin mr-2" />
                     <span className="text-xs font-mono">Loading closet...</span>
                   </div>
+                ) : wardrobeError ? (
+                  <p role="alert" className="text-xs text-rose-300">{wardrobeError}</p>
                 ) : filteredWardrobe.length > 0 ? (
                   <div className="grid grid-cols-2 gap-2.5">
                     {filteredWardrobe.map((item) => (
@@ -589,9 +632,9 @@ function VirtualStudioContent() {
                         className="p-2.5 rounded-xl border border-[#38322e] bg-[#221e1c] hover:border-beige-300/60 cursor-pointer transition-all flex flex-col justify-between group shadow-subtle select-none"
                       >
                         <div className="relative aspect-square w-full rounded-lg bg-[#141211] border border-[#2a2624] overflow-hidden flex items-center justify-center mb-2">
-                          {item.imageUrl ? (
+                          {wardrobeImageSrc(item) ? (
                             <img
-                              src={item.imageUrl}
+                              src={wardrobeImageSrc(item)}
                               alt={item.name}
                               className="h-full w-full object-cover group-hover:scale-105 transition-transform"
                             />

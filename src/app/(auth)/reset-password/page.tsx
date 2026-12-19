@@ -41,15 +41,17 @@ export default function ResetPasswordPage() {
       });
 
       if (error) {
-        setErrorMsg(error.message);
+        setErrorMsg(error.code === "weak_password"
+          ? "Choose a stronger password and try again."
+          : "Could not update your password. Try again or request a new recovery link.");
       } else {
         setIsSuccess(true);
         setTimeout(() => {
-          router.push("/login?message=password_updated");
+          router.replace("/dashboard");
         }, 2000);
       }
-    } catch (err: any) {
-      setErrorMsg(err.message || "Failed to update password.");
+    } catch {
+      setErrorMsg("Could not update your password. Please try again.");
     } finally {
       setIsLoading(false);
     }
@@ -79,7 +81,7 @@ export default function ResetPasswordPage() {
               Password Updated Successfully
             </h4>
             <p className="text-xs text-muted-foreground">
-              Your password has been changed. Redirecting to sign in...
+              Your password has been changed. Redirecting to your dashboard...
             </p>
           </div>
         </CardContent>
@@ -94,8 +96,9 @@ export default function ResetPasswordPage() {
             )}
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-foreground">New Password</label>
+              <label htmlFor="reset-password-password" className="text-xs font-medium text-foreground">New Password</label>
               <Input
+                id="reset-password-password"
                 type="password"
                 placeholder="Minimum 8 characters"
                 value={password}
@@ -107,8 +110,9 @@ export default function ResetPasswordPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-foreground">Confirm New Password</label>
+              <label htmlFor="reset-password-confirm-password" className="text-xs font-medium text-foreground">Confirm New Password</label>
               <Input
+                id="reset-password-confirm-password"
                 type="password"
                 placeholder="Re-enter password"
                 value={confirmPassword}

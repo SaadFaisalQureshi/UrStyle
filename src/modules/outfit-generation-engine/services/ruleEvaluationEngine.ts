@@ -2,7 +2,11 @@ import type { WardrobeItemDto } from "@/types";
 import { colorCompatibilityService } from "./colorCompatibilityService.ts";
 import {
   type ScoringWeights,
+  type SeasonKey,
   DEFAULT_SCORING_WEIGHTS,
+  HEAVY_OUTERWEAR_MATERIALS,
+  HEAVY_OUTERWEAR_SUBCATEGORIES,
+  SEASON_CLIMATE_MAP,
   type OccasionInput,
   type StyleInput,
 } from "../constants/scoringWeights.ts";
@@ -216,27 +220,34 @@ export class RuleEvaluationEngine {
   }
 
   /**
-   * Evaluates seasonal suitability
+   * Evaluates seasonal suitability using explicit SEASON_CLIMATE_MAP constants
    */
   evaluateSeasonSuitability(items: WardrobeItemDto[], targetSeason: string): { score: number; note: string } {
-    const seasonUpper = targetSeason.toUpperCase();
+    const seasonUpper = (targetSeason.toUpperCase() as SeasonKey) in SEASON_CLIMATE_MAP
+      ? (targetSeason.toUpperCase() as SeasonKey)
+      : "ALL_SEASON";
+    const climateConfig = SEASON_CLIMATE_MAP[seasonUpper];
 
-    // Check severe season clashes
-    const isSummer = seasonUpper === "SUMMER";
-    const isWinter = seasonUpper === "WINTER";
+    let materialPenalty = 0;
 
     for (const item of items) {
       const sub = item.subCategory;
-      const mat = item.material;
+      const mat = (item.material || "").toUpperCase();
+      const isHeavyMaterial = (HEAVY_OUTERWEAR_MATERIALS as readonly string[]).includes(mat);
+      const isHeavySub = (HEAVY_OUTERWEAR_SUBCATEGORIES as readonly string[]).includes(sub);
 
-      if (isSummer) {
-        if (["Coats", "Overcoats", "Heavy Jackets"].includes(sub) || mat === "WOOL" && sub === "Jackets") {
+      if (climateConfig.climate === "warm") {
+        if (isHeavySub || (mat === "WOOL" && sub === "Jackets")) {
           return { score: 0.25, note: "Heavy outerwear incompatible with summer climate" };
         }
-      }
-      if (isWinter) {
+      } else if (climateConfig.climate === "mild") {
+        // Spring is mild: light outerwear allowed; heavy wool/fleece/coats receive a light penalty
+        if (item.category === "OUTERWEAR" && (isHeavyMaterial || isHeavySub)) {
+          materialPenalty = Math.max(materialPenalty, climateConfig.heavyOuterwearPenalty);
+        }
+      } else if (climateConfig.climate === "cold") {
         if (["Sandals", "Shorts"].includes(sub) || (mat === "LINEN" && sub === "Shirts")) {
-          return { score: 0.30, note: "Lightweight summer fabrics incompatible with winter" };
+          return { score: 0.30, note: "Lightweight summer fabrics incompatible with cold weather" };
         }
       }
     }
@@ -251,11 +262,14 @@ export class RuleEvaluationEngine {
     }
 
     const ratio = matchingItems / items.length;
-    const score = Math.max(0.4, Number((0.5 + ratio * 0.5).toFixed(2)));
+    const rawScore = 0.5 + ratio * 0.5 - materialPenalty;
+    const score = Math.max(0.4, Number(rawScore.toFixed(2)));
 
     return {
       score,
-      note: `Appropriate for ${targetSeason.toLowerCase()} weather`,
+      note: materialPenalty > 0
+        ? `Mild ${targetSeason.toLowerCase()} weather (light penalty for heavy outerwear)`
+        : `Appropriate for ${targetSeason.toLowerCase()} weather`,
     };
   }
 

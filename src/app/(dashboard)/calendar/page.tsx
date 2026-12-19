@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useCallback, useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { Header } from "@/components/layout/Header";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,10 @@ import {
   Shirt,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { localCalendarDate } from "@/lib/calendarDate";
+import type { OutfitDto } from "@/types";
+
+type SchedulableOutfit = Pick<OutfitDto, "id" | "title" | "occasion" | "items">;
 
 interface CalendarEntryDto {
   id: string;
@@ -47,10 +51,11 @@ export default function CalendarPage() {
   const [currentWeekOffset, setCurrentWeekOffset] = useState(0);
   const [entries, setEntries] = useState<CalendarEntryDto[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [calendarError, setCalendarError] = useState<string | null>(null);
 
   // Scheduling Modal
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
-  const [availableOutfits, setAvailableOutfits] = useState<any[]>([]);
+  const [availableOutfits, setAvailableOutfits] = useState<SchedulableOutfit[]>([]);
   const [selectedOutfitId, setSelectedOutfitId] = useState<string>("");
   const [selectedDate, setSelectedDate] = useState<string>("");
   const [selectedTimeOfDay, setSelectedTimeOfDay] = useState<string>("ALL_DAY");
@@ -74,7 +79,7 @@ export default function CalendarPage() {
     for (let i = 0; i < 7; i++) {
       const d = new Date(monday);
       d.setDate(monday.getDate() + i);
-      const isoDate = d.toISOString().split("T")[0];
+      const isoDate = localCalendarDate(d);
       const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
       const formatted = `${monthNames[d.getMonth()]} ${d.getDate()}`;
 
@@ -101,27 +106,30 @@ export default function CalendarPage() {
   }, [weekDays]);
 
   // Fetch real calendar entries
-  const fetchEntries = async () => {
+  const fetchEntries = useCallback(async (signal?: AbortSignal) => {
     try {
       setIsLoading(true);
-      const startIso = weekDays[0].dateObj.toISOString();
-      const endIso = new Date(weekDays[6].dateObj.getTime() + 86400000).toISOString();
+      const startIso = `${weekDays[0].isoDate}T00:00:00.000Z`;
+      const endIso = `${weekDays[6].isoDate}T23:59:59.999Z`;
 
-      const res = await fetch(`/api/calendar?start=${startIso}&end=${endIso}`);
-      if (res.ok) {
-        const data = await res.json();
-        setEntries(data.entries || []);
-      }
+      const params = new URLSearchParams({ start: startIso, end: endIso });
+      const res = await fetch(`/api/calendar?${params}`, { signal });
+      if (!res.ok) throw new Error("Could not load calendar entries.");
+      const data = await res.json();
+      if (!signal?.aborted) setEntries(data.entries || []);
     } catch (err) {
-      console.error("Fetch calendar error:", err);
+      if (!signal?.aborted) setCalendarError("Could not load calendar entries.");
     } finally {
-      setIsLoading(false);
+      if (!signal?.aborted) setIsLoading(false);
     }
-  };
+  }, [weekDays]);
 
   useEffect(() => {
-    fetchEntries();
-  }, [weekDays]);
+    const controller = new AbortController();
+    setCalendarError(null);
+    void fetchEntries(controller.signal);
+    return () => controller.abort();
+  }, [fetchEntries]);
 
   // Fetch user outfits when opening modal
   const handleOpenScheduleModal = async (defaultDate?: string) => {
@@ -132,8 +140,10 @@ export default function CalendarPage() {
     try {
       const res = await fetch("/api/outfits");
       if (res.ok) {
-        const data = await res.json();
-        const outfitsList = (data.savedOutfits || []).map((s: any) => s.outfit).filter(Boolean);
+        const data: { savedOutfits?: Array<{ outfit?: SchedulableOutfit }> } = await res.json();
+        const outfitsList = (data.savedOutfits || [])
+          .map((s) => s.outfit)
+          .filter((outfit): outfit is SchedulableOutfit => Boolean(outfit));
         setAvailableOutfits(outfitsList);
         if (outfitsList.length > 0 && !selectedOutfitId) {
           setSelectedOutfitId(outfitsList[0].id);
@@ -175,8 +185,8 @@ export default function CalendarPage() {
 
       setIsScheduleModalOpen(false);
       fetchEntries();
-    } catch (err: any) {
-      setErrorMessage(err.message || "Failed to schedule outfit");
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : "Failed to schedule outfit");
     } finally {
       setIsSubmitting(false);
     }
@@ -184,31 +194,35 @@ export default function CalendarPage() {
 
   // Toggle isWorn in DB
   const handleToggleWorn = async (entryId: string, currentWorn: boolean) => {
+    setCalendarError(null);
     try {
       // Optimistic update
       setEntries((prev) =>
         prev.map((en) => (en.id === entryId ? { ...en, isWorn: !currentWorn } : en))
       );
 
-      await fetch(`/api/calendar/${entryId}`, {
+      const response = await fetch(`/api/calendar/${entryId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isWorn: !currentWorn }),
       });
+      if (!response.ok) throw new Error("Could not update this calendar entry.");
     } catch (err) {
-      console.error("Toggle worn error:", err);
-      fetchEntries();
+      setCalendarError("Could not update this calendar entry.");
+      void fetchEntries();
     }
   };
 
   // Delete calendar entry in DB
   const handleDeleteEntry = async (entryId: string) => {
+    setCalendarError(null);
     try {
       setEntries((prev) => prev.filter((en) => en.id !== entryId));
-      await fetch(`/api/calendar/${entryId}`, { method: "DELETE" });
+      const response = await fetch(`/api/calendar/${entryId}`, { method: "DELETE" });
+      if (!response.ok) throw new Error("Could not remove this calendar entry.");
     } catch (err) {
-      console.error("Delete calendar entry error:", err);
-      fetchEntries();
+      setCalendarError("Could not remove this calendar entry.");
+      void fetchEntries();
     }
   };
 
@@ -252,6 +266,8 @@ export default function CalendarPage() {
         }
       />
 
+      {calendarError && <p role="alert" className="text-sm text-destructive">{calendarError}</p>}
+
       {/* Week Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-4">
         {weekDays.map((day) => {
@@ -260,14 +276,14 @@ export default function CalendarPage() {
             return entryDateIso === day.isoDate;
           });
 
-          const primaryEntry = dayEntries[0];
+          const hasEntries = dayEntries.length > 0;
 
           return (
             <div
               key={day.isoDate}
               className={cn(
                 "rounded-xl border p-4 transition-all flex flex-col justify-between min-h-[240px]",
-                primaryEntry
+                hasEntries
                   ? "border-border/90 bg-card shadow-subtle hover:border-charcoal/30"
                   : "border-dashed border-border/80 bg-atelier-100/30"
               )}
@@ -276,94 +292,62 @@ export default function CalendarPage() {
               <div className="pb-3 border-b border-border/50 space-y-0.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-foreground">{day.dayName}</span>
-                  {primaryEntry && (
-                    <button
-                      onClick={() => handleToggleWorn(primaryEntry.id, primaryEntry.isWorn)}
-                      title={primaryEntry.isWorn ? "Mark as unworn" : "Mark as worn"}
-                      className="p-1 rounded hover:bg-atelier-100 text-muted-foreground hover:text-charcoal transition-colors"
-                    >
-                      <CheckCircle2
-                        className={cn(
-                          "h-3.5 w-3.5 transition-colors",
-                          primaryEntry.isWorn ? "text-emerald-700 fill-emerald-100" : "text-stone-300"
-                        )}
-                      />
-                    </button>
-                  )}
                 </div>
                 <p className="text-[10px] font-mono text-muted-foreground">{day.formattedDate}</p>
               </div>
 
-              {/* Outfit Content */}
-              {primaryEntry ? (
-                <div className="py-3 space-y-2 flex-1 flex flex-col justify-between">
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <Badge
-                        variant={primaryEntry.isWorn ? "default" : "secondary"}
-                        className="text-[9px] font-mono uppercase"
+              {hasEntries ? (
+                <div className="space-y-3 py-3 flex-1">
+                  {dayEntries.map((entry) => (
+                    <div key={entry.id} className="space-y-2 border-b border-border/40 pb-2">
+                      <div className="flex items-center justify-between gap-1">
+                        <Badge variant={entry.isWorn ? "default" : "secondary"} className="text-[9px] font-mono uppercase">
+                          {entry.isWorn ? "Worn" : "Planned"}
+                        </Badge>
+                        <button
+                          onClick={() => handleToggleWorn(entry.id, entry.isWorn)}
+                          aria-label={entry.isWorn ? "Mark as unworn" : "Mark as worn"}
+                          className="p-1 rounded hover:bg-atelier-100 text-muted-foreground"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleDeleteEntry(entry.id)}
+                          aria-label="Unschedule look"
+                          className="p-1 text-muted-foreground hover:text-red-600"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                      <h5 className="font-serif text-sm font-medium text-foreground leading-snug">
+                        {entry.outfit.title}
+                      </h5>
+                      <div className="flex items-center gap-1">
+                        {entry.outfit.items.map(({ wardrobeItem }) => (
+                          <span
+                            key={wardrobeItem.id}
+                            className="h-2.5 w-2.5 rounded-full border border-border/70"
+                            style={{ backgroundColor: wardrobeItem.colorPrimary }}
+                            title={wardrobeItem.name}
+                          />
+                        ))}
+                      </div>
+                      <Link
+                        href={`/studio?outfitId=${encodeURIComponent(entry.outfitId)}`}
+                        className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground"
                       >
-                        {primaryEntry.isWorn ? "Worn" : "Planned"}
-                      </Badge>
-                      <button
-                        onClick={() => handleDeleteEntry(primaryEntry.id)}
-                        className="text-stone-300 hover:text-red-600 transition-colors"
-                        title="Unschedule look"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
+                        <Box className="h-3 w-3" />
+                        View in 3D
+                      </Link>
                     </div>
-
-                    <h5 className="font-serif text-sm font-medium text-foreground leading-snug line-clamp-2">
-                      {primaryEntry.outfit.title}
-                    </h5>
-                  </div>
-
-                  {/* Garment swatches */}
-                  <div className="flex items-center gap-1 pt-1">
-                    {primaryEntry.outfit.items.map((it, idx) => (
-                      <span
-                        key={idx}
-                        className="h-2.5 w-2.5 rounded-full border border-border/70 shadow-xs"
-                        style={{ backgroundColor: it.wardrobeItem.colorPrimary }}
-                        title={it.wardrobeItem.name}
-                      />
-                    ))}
-                    <span className="text-[9px] font-mono text-muted-foreground ml-1">
-                      {primaryEntry.outfit.items.length} pcs
-                    </span>
-                  </div>
+                  ))}
                 </div>
               ) : (
-                <div className="py-8 text-center space-y-2 flex-1 flex flex-col items-center justify-center">
-                  <span className="text-[11px] text-muted-foreground/60 italic block">
-                    No look planned
-                  </span>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => handleOpenScheduleModal(day.isoDate)}
-                    className="h-7 text-[10px] text-muted-foreground hover:text-charcoal"
-                  >
-                    + Add look
-                  </Button>
-                </div>
+                <p className="py-8 flex-1 text-center text-[11px] text-muted-foreground">No look planned</p>
               )}
-
-              {/* Day Footer Link to 3D studio */}
-              <div className="pt-2 border-t border-border/40 flex items-center justify-between text-[10px] font-mono text-muted-foreground">
-                {primaryEntry ? (
-                  <Link
-                    href={`/studio?items=${primaryEntry.outfit.items.map((i) => i.wardrobeItem.id).join(",")}`}
-                    className="hover:text-charcoal flex items-center gap-1"
-                  >
-                    <Box className="h-3 w-3" />
-                    <span>View in 3D</span>
-                  </Link>
-                ) : (
-                  <span>Open Day</span>
-                )}
-              </div>
+              <Button size="sm" variant="ghost" onClick={() => handleOpenScheduleModal(day.isoDate)}>
+                + Add look
+              </Button>
             </div>
           );
         })}

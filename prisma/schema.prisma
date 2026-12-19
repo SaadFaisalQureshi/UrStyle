@@ -266,7 +266,6 @@ model WardrobeItem {
   imageUrl           String?             // Supabase Storage URL
   storagePath        String?             // Supabase Storage bucket path
   thumbnailUrl       String?
-  isArchived         Boolean             @default(false)
   isFavorite         Boolean             @default(false)
   wearCount          Int                 @default(0)
   lastWornAt         DateTime?
@@ -282,7 +281,6 @@ model WardrobeItem {
   @@index([userId, category])
   @@index([userId, formality])
   @@index([userId, status])
-  @@index([userId, isArchived])
   @@map("wardrobe_items")
 }
 
@@ -470,7 +468,7 @@ model SavedOutfit {
   notes        String?
   createdAt    DateTime         @default(now())
 
-  @@index([userId, outfitId])
+  @@unique([userId, outfitId])
   @@index([collectionId])
   @@map("saved_outfits")
 }

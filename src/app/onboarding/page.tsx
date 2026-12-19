@@ -165,8 +165,8 @@ export default function OnboardingPage() {
       }
 
       setCurrentStep((prev) => Math.min(prev + 1, TOTAL_STEPS));
-    } catch (err: any) {
-      setErrorMsg(err.message || "Failed to save step progress.");
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to save step progress.");
     } finally {
       setIsSaving(false);
     }
@@ -205,8 +205,8 @@ export default function OnboardingPage() {
 
       router.push("/dashboard");
       router.refresh();
-    } catch (err: any) {
-      setErrorMsg(err.message || "Failed to complete onboarding.");
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to complete onboarding.");
       setIsSaving(false);
     }
   };
@@ -301,7 +301,7 @@ export default function OnboardingPage() {
                     <button
                       key={g.key}
                       type="button"
-                      onClick={() => setGenderPreference(g.key as any)}
+                      onClick={() => setGenderPreference(g.key as "MALE" | "FEMALE" | "UNISEX" | "NON_BINARY")}
                       className={`p-3 rounded-xl border text-xs font-medium text-center transition-all ${
                         genderPreference === g.key
                           ? "border-charcoal bg-charcoal text-white shadow-subtle"

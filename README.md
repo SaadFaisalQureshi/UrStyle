@@ -71,7 +71,7 @@ src/
 
 ## Environment Variables
 
-Configure the following variables in `.env.local`:
+Copy `.env.example` to `.env` and fill in the Supabase and PostgreSQL values. Next.js and Prisma CLI both load this file.
 
 | Variable | Description | Exposure |
 | :--- | :--- | :--- |
@@ -81,6 +81,7 @@ Configure the following variables in `.env.local`:
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anonymous public API key | Public / Client |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase administrative service role secret key | Server Only |
 | `NEXT_PUBLIC_APP_URL` | Application root URL (e.g. `http://localhost:3000`) | Public / Client |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Optional Redis configuration for rate limits shared across instances | Server Only |
 
 > [!WARNING]
 > Never prefix `SUPABASE_SERVICE_ROLE_KEY` with `NEXT_PUBLIC_`. It is strictly used by server-side clients for administrative storage operations.
@@ -91,27 +92,43 @@ Configure the following variables in `.env.local`:
 
 ### 1. Supabase Storage Buckets
 Create the following bucket in the Supabase Dashboard under **Storage**:
-- `wardrobe-items` (Public read, authenticated user write: `${user.id}/*`)
+- `wardrobe-items` with public access disabled. Authenticated uploads go through the app, which stores an owner-scoped object path and issues short-lived image links after an ownership check.
+
+Before changing an existing bucket, inventory legacy image references. Records with a valid private object path renew on access. URL-only records need an owner-approved backfill or re-upload.
 
 ### 2. Generate Prisma Client
 ```bash
 npm run prisma:generate
 ```
 
-### 3. Push Schema to Database
-To synchronize schema directly with your PostgreSQL database:
-```bash
-npm run prisma:push
-```
+### 3. Prisma Migrations & Backfill Workflow
+StyleOS uses formal versioned SQL migrations under `prisma/migrations/`:
 
-To create and track formal SQL migrations:
-```bash
-npx prisma migrate dev --name init
-```
+Pause deployment of the bookmark deduplication migration on populated databases until the owner approves how duplicate notes and collection assignments will be preserved. A fresh local schema can be used for verification independently of that migration.
+
+- **Existing database (pushed previously with `db push`)**: mark the baseline migration as applied first so it is not re-run:
+  ```bash
+  npx prisma migrate resolve --applied 20261205000000_init_baseline
+  ```
+- **Apply pending migrations** (production & staging):
+  ```bash
+  npx prisma migrate deploy
+  ```
+- **Local development** (create & apply a new migration):
+  ```bash
+  npx prisma migrate dev --name <migration_name>
+  ```
+- **Optional color backfill** (normalizes legacy named colors / 3-digit hex values in `wardrobe_items`):
+  ```bash
+  node --env-file=.env scripts/normalize-colors.ts --dry-run
+  node --env-file=.env scripts/normalize-colors.ts
+  ```
 
 ---
 
 ## Development & Test Execution
+
+Install the dependencies with `npm ci` using Node.js 24, then run `npm run prisma:generate`.
 
 ### Start Development Server
 ```bash
@@ -120,7 +137,7 @@ npm run dev
 Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ### Run Comprehensive Test Suite
-StyleOS includes 49 automated unit, integration, edge case, and rule engine tests:
+Run the unit, integration, edge case, and rule engine tests:
 ```bash
 npm test
 ```
@@ -143,8 +160,13 @@ The test suite covers:
 
 ### Run End-to-End Tests (Playwright)
 ```bash
+npx playwright install chromium webkit
 npm run test:e2e
 ```
+
+The default suite starts a local server at `127.0.0.1:3100` and uses fixture data for dashboard screens. Set `PLAYWRIGHT_TEST_PORT` to use another port. Set `PLAYWRIGHT_CHROMIUM_CHANNEL=chrome` to use installed Chrome for desktop tests. Set `PLAYWRIGHT_MOBILE_CHROME=1` to use mobile Chrome emulation in place of WebKit.
+
+To target a configured deployment, set `PLAYWRIGHT_TEST_BASE_URL`. Set `PLAYWRIGHT_STORAGE_STATE` to a Playwright state file from a signed-in test account to check protected screens. Keep the state file outside version control because it contains session credentials.
 
 ### Typecheck & Production Build
 ```bash

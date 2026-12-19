@@ -9,6 +9,7 @@ export class StudioRenderService {
     if (!mapping) return null;
 
     return {
+      wardrobeItemId,
       slot: mapping.garmentAsset.slot as GarmentSlot,
       garmentAssetUrl: mapping.garmentAsset.modelFileUrl,
       color: mapping.primaryColorOverride || "#1e1e24",

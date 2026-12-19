@@ -3,6 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { authRepository } from "@/modules/authentication/repositories/authRepository";
 import { CreateCollectionSchema } from "@/modules/collections/validations";
+import { checkRateLimit } from "@/lib/rateLimit";
+import { handleApiError } from "@/lib/apiError";
 
 export async function GET() {
   try {
@@ -20,6 +22,7 @@ export async function GET() {
       where: { userId: user.id },
       include: {
         savedOutfits: {
+          where: { userId: user.id, outfit: { userId: user.id } },
           include: {
             outfit: {
               include: {
@@ -37,12 +40,8 @@ export async function GET() {
     });
 
     return NextResponse.json({ collections });
-  } catch (err: any) {
-    console.error("Fetch collections error:", err);
-    return NextResponse.json(
-      { error: err.message || "Failed to fetch collections" },
-      { status: 500 }
-    );
+  } catch (err: unknown) {
+    return handleApiError(err, "Fetch collections error");
   }
 }
 
@@ -56,6 +55,17 @@ export async function POST(request: NextRequest) {
 
     if (error || !user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const rl = await checkRateLimit(`collection-create:${user.id}`, {
+      limit: 20,
+      windowMs: 60_000,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Too many collection requests. Please wait a moment." },
+        { status: 429 }
+      );
     }
 
     await authRepository.ensureAppUser(user.id, user.email!);
@@ -74,12 +84,7 @@ export async function POST(request: NextRequest) {
     });
 
     return NextResponse.json(collection, { status: 201 });
-  } catch (err: any) {
-    console.error("Create collection error:", err);
-    const isClientError = err.name === "ZodError";
-    return NextResponse.json(
-      { error: err.message || "Failed to create collection" },
-      { status: isClientError ? 400 : 500 }
-    );
+  } catch (err: unknown) {
+    return handleApiError(err, "Create collection error");
   }
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { wardrobeImageSrc } from "@/lib/wardrobeImage";
 import React, { useState } from "react";
 import {
   X,
@@ -42,6 +43,7 @@ export interface GarmentDetailsData {
   imageUrl?: string | null;
   storagePath?: string | null;
   purchasePrice?: number | null;
+  isFavorite: boolean;
   wearCount: number;
   lastWornAt?: string | null;
   notes?: string | null;
@@ -97,8 +99,8 @@ export function GarmentDetailsDrawer({
         wearCount: data.wearCount,
         lastWornAt: data.lastWornAt,
       });
-    } catch (err: any) {
-      setErrorMessage(err.message || "Could not log wear");
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : "Could not log wear");
     } finally {
       setIsLoggingWear(false);
     }
@@ -120,8 +122,8 @@ export function GarmentDetailsDrawer({
         ...garment,
         status: newStatus,
       });
-    } catch (err: any) {
-      setErrorMessage(err.message || "Could not update status");
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : "Could not update status");
     } finally {
       setIsUpdatingStatus(false);
     }
@@ -138,8 +140,8 @@ export function GarmentDetailsDrawer({
       if (!res.ok) throw new Error(data.error || "Failed to delete garment");
       onDelete(garment.id);
       onClose();
-    } catch (err: any) {
-      setErrorMessage(err.message || "Failed to delete garment");
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : "Failed to delete garment");
       setIsDeleting(false);
     }
   };
@@ -191,9 +193,9 @@ export function GarmentDetailsDrawer({
 
           {/* Garment Hero View */}
           <div className="relative aspect-[4/3] w-full rounded-2xl bg-atelier-200/60 border border-border overflow-hidden flex items-center justify-center">
-            {garment.imageUrl ? (
+            {wardrobeImageSrc(garment) ? (
               <img
-                src={garment.imageUrl}
+                src={wardrobeImageSrc(garment)}
                 alt={garment.name}
                 className="h-full w-full object-cover"
               />

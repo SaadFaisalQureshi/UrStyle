@@ -24,13 +24,15 @@ import {
   SEASON_OPTIONS,
   OCCASION_OPTIONS,
   ITEM_STATUS_CONFIG,
+  type CategoryConfig,
 } from "@/modules/digital-wardrobe/constants";
 import { cn } from "@/lib/utils";
+import { wardrobeImageSrc } from "@/lib/wardrobeImage";
 
 export interface GarmentFormData {
   id?: string;
   name: string;
-  category: "TOP" | "BOTTOM" | "OUTERWEAR" | "FOOTWEAR" | "ACCESSORY";
+  category: CategoryConfig["id"];
   subCategory: string;
   brand?: string;
   size?: string;
@@ -53,7 +55,7 @@ export interface GarmentFormData {
 interface GarmentFormModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSuccess: (item: any) => void;
+  onSuccess: (item: GarmentFormData & { id: string }) => void;
   initialData?: GarmentFormData | null;
   mode?: "create" | "edit";
 }
@@ -90,6 +92,8 @@ export function GarmentFormModal({
   const [isUploading, setIsUploading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [upload, setUpload] = useState<{ path: string; file: File } | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string>();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -129,14 +133,27 @@ export function GarmentFormModal({
     }
     setSubmitError(null);
     setUploadError(null);
+    setUpload(null);
   }, [initialData, isOpen]);
+
+  useEffect(() => {
+    if (!upload) {
+      setPreviewUrl(undefined);
+      return;
+    }
+    const url = URL.createObjectURL(upload.file);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [upload]);
+
+  const imageSrc = previewUrl || wardrobeImageSrc(formData);
 
   // Active category subcategories
   const currentCategoryConfig = WARDROBE_CATEGORIES.find(
     (c) => c.id === formData.category
   ) || WARDROBE_CATEGORIES[0];
 
-  const handleCategoryChange = (catId: "TOP" | "BOTTOM" | "OUTERWEAR" | "FOOTWEAR" | "ACCESSORY") => {
+  const handleCategoryChange = (catId: CategoryConfig["id"]) => {
     const config = WARDROBE_CATEGORIES.find((c) => c.id === catId);
     setFormData((prev) => ({
       ...prev,
@@ -164,13 +181,9 @@ export function GarmentFormModal({
         throw new Error(data.error || "Failed to upload file");
       }
 
-      setFormData((prev) => ({
-        ...prev,
-        imageUrl: data.imageUrl,
-        storagePath: data.storagePath,
-      }));
-    } catch (err: any) {
-      setUploadError(err.message || "Failed to upload image");
+      setUpload({ path: data.storagePath, file });
+    } catch (err: unknown) {
+      setUploadError(err instanceof Error ? err.message : "Failed to upload image");
     } finally {
       setIsUploading(false);
     }
@@ -211,6 +224,8 @@ export function GarmentFormModal({
     try {
       const payload = {
         ...formData,
+        imageUrl: undefined,
+        storagePath: upload?.path,
         purchasePrice: formData.purchasePrice ? Number(formData.purchasePrice) : undefined,
         brand: formData.brand?.trim() || undefined,
         size: formData.size?.trim() || undefined,
@@ -234,8 +249,8 @@ export function GarmentFormModal({
 
       onSuccess(result);
       onClose();
-    } catch (err: any) {
-      setSubmitError(err.message || "Failed to save garment");
+    } catch (err: unknown) {
+      setSubmitError(err instanceof Error ? err.message : "Failed to save garment");
     } finally {
       setIsSubmitting(false);
     }
@@ -290,13 +305,13 @@ export function GarmentFormModal({
                 onClick={() => fileInputRef.current?.click()}
                 className={cn(
                   "relative aspect-[4/5] w-full rounded-2xl border-2 border-dashed border-border bg-atelier-100/60 overflow-hidden flex flex-col items-center justify-center cursor-pointer transition-all hover:border-charcoal/40 hover:bg-atelier-200/50 group select-none",
-                  formData.imageUrl ? "border-solid border-border/80" : ""
+                  imageSrc ? "border-solid border-border/80" : ""
                 )}
               >
-                {formData.imageUrl ? (
+                {imageSrc ? (
                   <>
                     <img
-                      src={formData.imageUrl}
+                      src={imageSrc}
                       alt="Garment preview"
                       className="h-full w-full object-cover"
                     />

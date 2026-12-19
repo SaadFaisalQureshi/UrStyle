@@ -1,5 +1,6 @@
-import { prisma } from "@/lib/prisma";
-import { CreateWardrobeItemInput, UpdateWardrobeItemInput, WardrobeQueryFilter } from "../validations";
+import { prisma } from "../../../lib/prisma.ts";
+import { NotFoundError } from "../../../lib/apiErrorCore.ts";
+import type { CreateWardrobeItemInput, UpdateWardrobeItemInput, WardrobeQueryFilter } from "../validations";
 import {
   GarmentCategory,
   FormalityLevel,
@@ -92,7 +93,7 @@ export class WardrobeRepository {
         where,
         take: filter.limit,
         skip: filter.offset,
-        orderBy,
+        orderBy: [orderBy, { id: "asc" }],
         include: {
           garmentMapping: true,
         },
@@ -114,37 +115,19 @@ export class WardrobeRepository {
   }
 
   async update(id: string, userId: string, input: UpdateWardrobeItemInput) {
-    // Ensure item belongs to user
-    const existing = await prisma.wardrobeItem.findFirst({
-      where: { id, userId },
-    });
-
-    if (!existing) {
-      throw new Error("Item not found or access denied.");
+    try {
+      return await prisma.wardrobeItem.update({ where: { id, userId }, data: input });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+        throw new NotFoundError("Wardrobe item not found");
+      }
+      throw error;
     }
-
-    return prisma.wardrobeItem.update({
-      where: { id },
-      data: {
-        ...input,
-        purchasePrice: input.purchasePrice !== undefined ? input.purchasePrice : undefined,
-      },
-    });
   }
 
   async delete(id: string, userId: string) {
-    // Ensure item belongs to user
-    const existing = await prisma.wardrobeItem.findFirst({
-      where: { id, userId },
-    });
-
-    if (!existing) {
-      throw new Error("Item not found or access denied.");
-    }
-
-    return prisma.wardrobeItem.delete({
-      where: { id },
-    });
+    const removed = await prisma.wardrobeItem.deleteMany({ where: { id, userId } });
+    if (!removed.count) throw new NotFoundError("Wardrobe item not found");
   }
 
   async recordWear(id: string, userId: string) {
@@ -162,7 +145,6 @@ export class WardrobeRepository {
       where: { id, userId },
       data: {
         status,
-        isArchived: status === ItemStatus.ARCHIVED,
       },
     });
   }

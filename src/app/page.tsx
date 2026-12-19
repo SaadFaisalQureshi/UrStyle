@@ -14,7 +14,8 @@ import {
   Palette,
   SlidersHorizontal,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 
 export default function LandingPage() {
@@ -48,15 +49,15 @@ export default function LandingPage() {
           </nav>
 
           <div className="flex items-center gap-3">
-            <Link href="/login">
-              <Button variant="ghost" size="sm" className="text-xs">
-                Sign In
-              </Button>
+            <Link href="/login"
+              className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "text-xs")}
+            >
+              Sign In
             </Link>
-            <Link href="/dashboard">
-              <Button size="sm" variant="default" className="text-xs">
-                Open Atelier
-              </Button>
+            <Link href="/dashboard"
+              className={cn(buttonVariants({ variant: "default", size: "sm" }), "text-xs")}
+            >
+              Open Atelier
             </Link>
           </div>
         </div>
@@ -81,17 +82,17 @@ export default function LandingPage() {
             </p>
 
             <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-4">
-              <Link href="/wardrobe" className="w-full sm:w-auto">
-                <Button size="lg" className="w-full sm:w-auto gap-2 bg-charcoal text-white hover:bg-black font-medium">
-                  <span>Build Your Wardrobe</span>
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
+              <Link href="/wardrobe"
+                className={cn(buttonVariants({ size: "lg" }), "w-full sm:w-auto w-full sm:w-auto gap-2 bg-charcoal text-white hover:bg-black font-medium")}
+              >
+                <span>Build Your Wardrobe</span>
+                <ArrowRight className="h-4 w-4" />
               </Link>
-              <Link href="/studio" className="w-full sm:w-auto">
-                <Button size="lg" variant="outline" className="w-full sm:w-auto gap-2 border-border hover:border-charcoal/40 text-charcoal">
-                  <Box className="h-4 w-4 text-beige-600" />
-                  <span>Launch 3D Studio</span>
-                </Button>
+              <Link href="/studio"
+                className={cn(buttonVariants({ variant: "outline", size: "lg" }), "w-full sm:w-auto w-full sm:w-auto gap-2 border-border hover:border-charcoal/40 text-charcoal")}
+              >
+                <Box className="h-4 w-4 text-beige-600" />
+                <span>Launch 3D Studio</span>
               </Link>
             </div>
           </div>
@@ -191,11 +192,11 @@ export default function LandingPage() {
                 </p>
               </div>
 
-              <Link href="/studio">
-                <Button size="sm" variant="outline" className="gap-1.5 text-xs whitespace-nowrap">
-                  <Box className="h-3.5 w-3.5 text-beige-600" />
-                  <span>Preview Outfit on 3D Avatar</span>
-                </Button>
+              <Link href="/studio"
+                className={cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-1.5 text-xs whitespace-nowrap")}
+              >
+                <Box className="h-3.5 w-3.5 text-beige-600" />
+                <span>Preview Outfit on 3D Avatar</span>
               </Link>
             </div>
           </div>
@@ -326,11 +327,11 @@ export default function LandingPage() {
               </p>
 
               <div className="pt-2">
-                <Link href="/studio">
-                  <Button size="lg" className="bg-white text-charcoal hover:bg-beige-100 font-medium gap-2">
-                    <span>Enter 3D Virtual Atelier</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </Button>
+                <Link href="/studio"
+                  className={cn(buttonVariants({ size: "lg" }), "bg-white text-charcoal hover:bg-beige-100 font-medium gap-2")}
+                >
+                  <span>Enter 3D Virtual Atelier</span>
+                  <ArrowRight className="h-4 w-4" />
                 </Link>
               </div>
             </div>
@@ -369,11 +370,11 @@ export default function LandingPage() {
             Eliminate decision fatigue and dress with architectural intentionality.
           </p>
           <div className="pt-2">
-            <Link href="/wardrobe">
-              <Button size="lg" className="bg-charcoal text-white hover:bg-black font-medium gap-2">
-                <span>Start Building Your Wardrobe</span>
-                <ArrowRight className="h-4 w-4" />
-              </Button>
+            <Link href="/wardrobe"
+              className={cn(buttonVariants({ size: "lg" }), "bg-charcoal text-white hover:bg-black font-medium gap-2")}
+            >
+              <span>Start Building Your Wardrobe</span>
+              <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
         </section>

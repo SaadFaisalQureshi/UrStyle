@@ -1,5 +1,5 @@
 export interface CategoryConfig {
-  id: "TOP" | "BOTTOM" | "OUTERWEAR" | "FOOTWEAR" | "ACCESSORY";
+  id: "TOP" | "BOTTOM" | "OUTERWEAR" | "FOOTWEAR" | "ACCESSORY" | "EYEWEAR" | "HEADWEAR" | "TIMEPIECE" | "BAG" | "JEWELRY";
   label: string;
   subcategories: string[];
 }
@@ -39,6 +39,11 @@ export const WARDROBE_CATEGORIES: CategoryConfig[] = [
       "Other accessories",
     ],
   },
+  { id: "EYEWEAR", label: "Eyewear", subcategories: ["Sunglasses", "Optical Frames"] },
+  { id: "HEADWEAR", label: "Headwear", subcategories: ["Hats", "Caps", "Beanies"] },
+  { id: "TIMEPIECE", label: "Timepieces", subcategories: ["Watches"] },
+  { id: "BAG", label: "Bags", subcategories: ["Bags", "Backpacks", "Totes"] },
+  { id: "JEWELRY", label: "Jewelry", subcategories: ["Necklaces", "Bracelets", "Rings", "Earrings"] },
 ];
 
 export const ITEM_STATUS_CONFIG = {

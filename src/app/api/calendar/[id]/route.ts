@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
+import { handleApiError } from "@/lib/apiError";
 import { z } from "zod";
 
 interface RouteParams {
@@ -41,7 +42,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
 
     const updated = await prisma.calendarEntry.update({
-      where: { id: params.id },
+      where: { id: params.id, userId: user.id },
       data: {
         isWorn: validated.isWorn !== undefined ? validated.isWorn : undefined,
         notes: validated.notes !== undefined ? validated.notes : undefined,
@@ -49,12 +50,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     });
 
     return NextResponse.json(updated);
-  } catch (err: any) {
-    console.error("Update calendar entry error:", err);
-    return NextResponse.json(
-      { error: err.message || "Failed to update calendar entry" },
-      { status: 400 }
-    );
+  } catch (err: unknown) {
+    return handleApiError(err, "Update calendar entry error");
   }
 }
 
@@ -82,15 +79,11 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     }
 
     await prisma.calendarEntry.delete({
-      where: { id: params.id },
+      where: { id: params.id, userId: user.id },
     });
 
     return NextResponse.json({ success: true });
-  } catch (err: any) {
-    console.error("Delete calendar entry error:", err);
-    return NextResponse.json(
-      { error: err.message || "Failed to delete calendar entry" },
-      { status: 400 }
-    );
+  } catch (err: unknown) {
+    return handleApiError(err, "Delete calendar entry error");
   }
 }

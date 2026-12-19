@@ -1,14 +1,13 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Sparkles,
   Box,
   Check,
-  CloudDrizzle,
   ArrowRight,
   Shirt,
   Calendar,
@@ -16,6 +15,7 @@ import {
   Wand2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { localCalendarDate } from "@/lib/calendarDate";
 
 export interface TodayOutfitPiece {
   id?: string;
@@ -50,6 +50,29 @@ export function OutfitOfTheDayCard({
 }: OutfitOfTheDayCardProps) {
   const [isLoggedAsWorn, setIsLoggedAsWorn] = useState(false);
   const [isLogging, setIsLogging] = useState(false);
+  const [wearError, setWearError] = useState<string | null>(null);
+  const outfitId = outfit?.id;
+  const today = localCalendarDate(new Date());
+
+  useEffect(() => {
+    setIsLoggedAsWorn(false);
+    setWearError(null);
+    if (!outfitId) return;
+    const controller = new AbortController();
+    const range = new URLSearchParams({
+      start: `${today}T00:00:00.000Z`,
+      end: `${today}T23:59:59.999Z`,
+    });
+    fetch(`/api/calendar?${range}`, { signal: controller.signal })
+      .then((response) => response.ok ? response.json() : null)
+      .then((data: { entries?: Array<{ outfitId: string; isWorn: boolean }> } | null) => {
+        if (data?.entries?.some((entry) => entry.outfitId === outfitId && entry.isWorn)) {
+          setIsLoggedAsWorn(true);
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [outfitId, today]);
 
   // Fallback default heuristic if none specified
   const stylingTip =
@@ -57,9 +80,9 @@ export function OutfitOfTheDayCard({
     "Maintain balanced proportions: pair a relaxed silhouette on top with clean, structured trousers for an effortlessly tailored profile.";
 
   const pieces = outfit?.pieces || [];
-  const scorePct = outfit?.compatibilityScore
-    ? Math.round(outfit.compatibilityScore * 100)
-    : 95;
+  const scorePct = outfit?.compatibilityScore == null
+    ? null
+    : Math.round(outfit.compatibilityScore * 100);
 
   const itemIds = pieces
     .map((p) => p.id)
@@ -75,26 +98,29 @@ export function OutfitOfTheDayCard({
   const handleMarkWorn = async () => {
     if (isLoggedAsWorn || isLogging) return;
     setIsLogging(true);
+    setWearError(null);
     try {
       if (onLogWear) {
         await onLogWear(outfit?.id);
       } else if (outfit?.id) {
         // Record in calendar directly
-        await fetch("/api/calendar", {
+        const response = await fetch("/api/calendar/worn", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             outfitId: outfit.id,
-            scheduledDate: new Date().toISOString(),
-            timeOfDay: "ALL_DAY",
-            occasion: outfit.occasion,
-            notes: "Logged as worn from daily curation",
+            date: today,
           }),
         });
+        if (response.status === 409) {
+          setWearError("Open the calendar to choose which entry to mark as worn.");
+          return;
+        }
+        if (!response.ok) throw new Error("Could not log this outfit.");
       }
       setIsLoggedAsWorn(true);
     } catch (err) {
-      console.error("Failed to log worn outfit:", err);
+      setWearError("Could not log this outfit. Please try again.");
     } finally {
       setIsLogging(false);
     }
@@ -113,23 +139,22 @@ export function OutfitOfTheDayCard({
           <div className="space-y-2 max-w-xl">
             <div className="flex items-center gap-2">
               <Badge variant="beige" className="text-[10px]">
-                Today's Curation • Morning Ritual
+                Today&apos;s Curation
               </Badge>
-              <span className="text-xs text-muted-foreground font-mono">Closet Sync Ready</span>
             </div>
             <h3 className="font-serif text-2xl sm:text-3xl font-medium tracking-tight text-foreground">
               Your Daily Look Is Waiting
             </h3>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              Essembl-inspired daily curations synthesize your wardrobe based on current weather, your personal aesthetic, and the day's schedule. Add your first pieces to activate your morning outfit forecast.
+              Add your first wardrobe pieces to start putting together daily looks.
             </p>
           </div>
           <div className="flex items-center gap-3 shrink-0">
-            <Link href="/wardrobe?action=new">
-              <Button size="sm" variant="default" className="gap-2 text-xs">
-                <Shirt className="h-3.5 w-3.5" />
-                <span>Digitize First Item</span>
-              </Button>
+            <Link href="/wardrobe?action=new"
+              className={cn(buttonVariants({ variant: "default", size: "sm" }), "gap-2 text-xs")}
+            >
+              <Shirt className="h-3.5 w-3.5" />
+              <span>Digitize First Item</span>
             </Link>
           </div>
         </div>
@@ -149,12 +174,8 @@ export function OutfitOfTheDayCard({
         <div className="space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
             <Badge variant="beige" className="text-[10px]">
-              Today's Curation
+              Today&apos;s Curation
             </Badge>
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-mono">
-              <CloudDrizzle className="h-3.5 w-3.5 text-muted-foreground" />
-              <span>Current Weather: Mild & Clear</span>
-            </div>
             {outfit?.occasion && (
               <span className="text-[10px] font-mono tracking-luxury uppercase text-muted-foreground hidden sm:inline-block">
                 • {outfit.occasion.replace("_", " ")}
@@ -166,12 +187,12 @@ export function OutfitOfTheDayCard({
           </h3>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-beige-100 border border-beige-300 text-charcoal shadow-subtle">
+        {scorePct !== null && (
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-beige-100 border border-beige-300 text-charcoal shadow-subtle shrink-0">
             <Sparkles className="h-3.5 w-3.5 text-beige-600" />
             <span className="text-xs font-mono font-medium">{scorePct}% Harmony Match</span>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Main Grid: Visual Garment Preview & Actions */}
@@ -252,29 +273,32 @@ export function OutfitOfTheDayCard({
           </div>
 
           <div className="space-y-2 pt-2">
-            <Link href={studioUrl} className="w-full block">
-              <Button variant="default" className="w-full gap-2 text-xs bg-charcoal text-cream hover:bg-charcoal/90">
-                <Box className="h-3.5 w-3.5 text-beige-300" />
-                <span>Launch in 3D Studio</span>
-                <ArrowRight className="h-3.5 w-3.5 ml-auto text-beige-300" />
-              </Button>
+            <Link href={studioUrl}
+              className={cn(buttonVariants({ variant: "default" }), "w-full block w-full gap-2 text-xs bg-charcoal text-cream hover:bg-charcoal/90")}
+            >
+              <Box className="h-3.5 w-3.5 text-beige-300" />
+              <span>Launch in 3D Studio</span>
+              <ArrowRight className="h-3.5 w-3.5 ml-auto text-beige-300" />
             </Link>
 
-            <Button
-              onClick={handleMarkWorn}
-              disabled={isLogging}
-              variant={isLoggedAsWorn ? "secondary" : "outline"}
-              className="w-full gap-2 text-xs border-border"
-            >
-              <Check className={cn("h-3.5 w-3.5", isLoggedAsWorn ? "text-emerald-700 font-bold" : "")} />
-              <span>{isLoggedAsWorn ? "Logged in Calendar" : "Mark as Worn Today"}</span>
-            </Button>
-
-            <Link href="/outfits" className="w-full block">
-              <Button variant="ghost" size="sm" className="w-full gap-1.5 text-[11px] text-muted-foreground hover:text-foreground">
-                <Wand2 className="h-3 w-3" />
-                <span>Generate Alternative Outfits</span>
+            {(onLogWear || outfit?.id) && (
+              <Button
+                onClick={handleMarkWorn}
+                disabled={isLogging || isLoggedAsWorn}
+                variant={isLoggedAsWorn ? "secondary" : "outline"}
+                className="w-full gap-2 text-xs border-border"
+              >
+                <Check className={cn("h-3.5 w-3.5", isLoggedAsWorn && "text-emerald-700 font-bold")} />
+                <span>{isLoggedAsWorn ? "Logged in Calendar" : "Mark as Worn Today"}</span>
               </Button>
+            )}
+            {wearError && <p role="alert" className="text-xs text-destructive">{wearError}</p>}
+
+            <Link href="/outfits"
+              className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "w-full block w-full gap-1.5 text-[11px] text-muted-foreground hover:text-foreground")}
+            >
+              <Wand2 className="h-3 w-3" />
+              <span>Generate Alternative Outfits</span>
             </Link>
           </div>
         </div>

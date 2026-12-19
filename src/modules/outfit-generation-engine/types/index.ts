@@ -26,6 +26,8 @@ export interface GeneratedOutfitCandidate {
 export interface OutfitGenerationResult {
   outfits: GeneratedOutfitCandidate[];
   totalGenerated: number;
+  evaluatedCandidates?: number;
+  budgetExceeded?: boolean;
   missingCategories?: string[];
   message?: string;
 }

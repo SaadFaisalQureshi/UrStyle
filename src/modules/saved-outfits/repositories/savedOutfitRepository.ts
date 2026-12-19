@@ -1,5 +1,6 @@
-import { prisma } from "@/lib/prisma";
-import { BookmarkOutfitInput, SaveOutfitEnsembleInput } from "../validations";
+import { prisma } from "../../../lib/prisma.ts";
+import { ForbiddenError, NotFoundError } from "../../../lib/apiErrorCore.ts";
+import type { BookmarkOutfitInput, SaveOutfitEnsembleInput } from "../validations";
 import {
   GarmentSlot,
   OccasionType,
@@ -7,6 +8,7 @@ import {
   Season,
   StylingTipType,
   GenerationSource,
+  Prisma,
 } from "@prisma/client";
 
 function parseOccasion(occStr?: string): OccasionType {
@@ -72,32 +74,72 @@ function parseSeason(seasonStr?: string): Season {
 }
 
 export class SavedOutfitRepository {
-  async bookmark(userId: string, input: BookmarkOutfitInput) {
-    return prisma.savedOutfit.create({
-      data: {
-        userId,
-        outfitId: input.outfitId,
-        collectionId: input.collectionId,
-        notes: input.notes,
-      },
+  private readonly bookmarkInclude = {
+    outfit: {
       include: {
-        outfit: {
+        items: {
           include: {
-            items: {
-              include: {
-                wardrobeItem: true,
-              },
-            },
+            wardrobeItem: true,
           },
         },
       },
-    });
+    },
+  } as const;
+
+  async bookmark(userId: string, input: BookmarkOutfitInput) {
+    const outfit = await prisma.outfit.findFirst({ where: { id: input.outfitId, userId }, select: { id: true } });
+    if (!outfit) throw new NotFoundError("Outfit not found");
+    if (input.collectionId) {
+      const collection = await prisma.savedCollection.findFirst({
+        where: { id: input.collectionId, userId },
+        select: { id: true },
+      });
+      if (!collection) throw new NotFoundError("Collection not found");
+    }
+    try {
+      return await prisma.savedOutfit.upsert({
+        where: {
+          userId_outfitId: {
+            userId,
+            outfitId: input.outfitId,
+          },
+        },
+        update: {},
+        create: {
+          userId,
+          outfitId: input.outfitId,
+          collectionId: input.collectionId,
+          notes: input.notes,
+        },
+        include: this.bookmarkInclude,
+      });
+    } catch (err: unknown) {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === "P2002"
+      ) {
+        const existing = await prisma.savedOutfit.findUnique({
+          where: {
+            userId_outfitId: {
+              userId,
+              outfitId: input.outfitId,
+            },
+          },
+          include: this.bookmarkInclude,
+        });
+        if (existing) {
+          return existing;
+        }
+      }
+      throw err;
+    }
   }
 
   async listByUser(userId: string, collectionId?: string) {
     return prisma.savedOutfit.findMany({
       where: {
         userId,
+        outfit: { userId },
         ...(collectionId ? { collectionId } : {}),
       },
       include: {
@@ -141,9 +183,7 @@ export class SavedOutfitRepository {
     const unownedIds = itemIds.filter((id) => !ownedSet.has(id));
 
     if (unownedIds.length > 0) {
-      throw new Error(
-        `Security exception: Wardrobe item(s) [${unownedIds.join(", ")}] not found or not owned by user.`
-      );
+      throw new ForbiddenError("One or more wardrobe items are unavailable");
     }
 
     const prismaOccasion = parseOccasion(input.occasion);

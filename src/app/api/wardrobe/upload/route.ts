@@ -1,6 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { randomUUID } from "node:crypto";
+import { privateWardrobeStorage } from "@/lib/supabase/wardrobeStorage";
+import { checkRateLimit } from "@/lib/rateLimit";
+import { ApiDomainError, handleApiError, logServerError } from "@/lib/apiError";
+import {
+  getExtensionForMime,
+  MAX_UPLOAD_SIZE_BYTES,
+  SUPPORTED_IMAGE_TYPES_MESSAGE,
+  verifyImageMagicBytes,
+} from "@/lib/uploadValidation";
 
 export const maxDuration = 60; // Allow sufficient time for image processing
 
@@ -16,31 +25,34 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const formData = await request.formData();
-    const file = formData.get("file") as File | null;
+    // Rate limit: 20 uploads per minute per user
+    const rl = await checkRateLimit(`wardrobe-upload:${user.id}`, {
+      limit: 20,
+      windowMs: 60_000,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Upload rate limit exceeded. Please wait a moment." },
+        { status: 429 }
+      );
+    }
 
-    if (!file) {
+    const formData = await request.formData();
+    const file = formData.get("file");
+
+    if (!(file instanceof File)) {
       return NextResponse.json({ error: "No image file provided" }, { status: 400 });
     }
 
-    // Validate mime type
-    const validMimeTypes = [
-      "image/jpeg",
-      "image/png",
-      "image/webp",
-      "image/avif",
-      "image/heic",
-    ];
-    if (!validMimeTypes.includes(file.type)) {
+    const extension = getExtensionForMime(file.type);
+    if (!extension) {
       return NextResponse.json(
-        { error: "Invalid file type. Supported: JPG, PNG, WEBP, AVIF" },
+        { error: SUPPORTED_IMAGE_TYPES_MESSAGE },
         { status: 400 }
       );
     }
 
-    // Max 10MB
-    const MAX_SIZE_BYTES = 10 * 1024 * 1024;
-    if (file.size > MAX_SIZE_BYTES) {
+    if (file.size > MAX_UPLOAD_SIZE_BYTES) {
       return NextResponse.json(
         { error: "Image file exceeds 10MB maximum limit" },
         { status: 400 }
@@ -50,64 +62,25 @@ export async function POST(request: NextRequest) {
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
 
-    // Sanitize filename
-    const extension = file.name.split(".").pop()?.toLowerCase() || "jpg";
-    const filename = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${extension}`;
-    const storagePath = `${user.id}/${filename}`;
-    const bucketName = "wardrobe-items";
-
-    // Attempt Supabase storage upload using admin client or authenticated user client
-    try {
-      const adminClient = createAdminClient();
-
-      // Ensure bucket exists or attempt upload
-      const { data: uploadData, error: uploadError } = await adminClient.storage
-        .from(bucketName)
-        .upload(storagePath, buffer, {
-          contentType: file.type,
-          upsert: false,
-        });
-
-      if (!uploadError && uploadData) {
-        // Create a long-lived secure signed URL (1 year)
-        const { data: signedData, error: signedError } = await adminClient.storage
-          .from(bucketName)
-          .createSignedUrl(storagePath, 60 * 60 * 24 * 365);
-
-        if (!signedError && signedData?.signedUrl) {
-          return NextResponse.json({
-            storagePath,
-            imageUrl: signedData.signedUrl,
-          });
-        }
-
-        // Fallback to public URL if bucket is public
-        const { data: publicUrlData } = adminClient.storage
-          .from(bucketName)
-          .getPublicUrl(storagePath);
-
-        return NextResponse.json({
-          storagePath,
-          imageUrl: publicUrlData.publicUrl,
-        });
-      }
-    } catch (storageErr) {
-      console.warn("Supabase storage upload failed or not configured, using data URL fallback:", storageErr);
+    if (!verifyImageMagicBytes(buffer, file.type)) {
+      return NextResponse.json(
+        { error: "File contents do not match the declared image type" },
+        { status: 400 }
+      );
     }
 
-    // Fallback for development environments without configured Supabase Storage buckets
-    const base64 = buffer.toString("base64");
-    const dataUrl = `data:${file.type};base64,${base64}`;
-
-    return NextResponse.json({
-      storagePath: `local/${storagePath}`,
-      imageUrl: dataUrl,
+    const storagePath = `${user.id}/${randomUUID()}.${extension}`;
+    const storage = await privateWardrobeStorage();
+    const { error: uploadError } = await storage.upload(storagePath, buffer, {
+      contentType: file.type,
+      upsert: false,
     });
-  } catch (err: any) {
-    console.error("Wardrobe upload error:", err);
-    return NextResponse.json(
-      { error: err.message || "Failed to upload image" },
-      { status: 500 }
-    );
+    if (uploadError) {
+      logServerError("Wardrobe upload failed", uploadError);
+      throw new ApiDomainError("Could not store this image", 503);
+    }
+    return NextResponse.json({ storagePath }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch (err: unknown) {
+    return handleApiError(err, "Wardrobe upload error");
   }
 }

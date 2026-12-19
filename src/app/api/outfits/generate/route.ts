@@ -4,6 +4,7 @@ import { outfitGenerationService } from "@/modules/outfit-generation-engine/serv
 import { GenerateOutfitsInputSchema } from "@/modules/outfit-generation-engine/validations";
 import { authRepository } from "@/modules/authentication/repositories/authRepository";
 import { checkRateLimit } from "@/lib/rateLimit";
+import { handleApiError } from "@/lib/apiError";
 
 export const maxDuration = 30;
 
@@ -20,7 +21,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Rate limit: 15 outfit generation requests per minute
-    const rl = checkRateLimit(`outfit-generate:${user.id}`, { limit: 15, windowMs: 60_000 });
+    const rl = await checkRateLimit(`outfit-generate:${user.id}`, { limit: 15, windowMs: 60_000 });
     if (!rl.allowed) {
       return NextResponse.json(
         { error: "Outfit generation rate limit exceeded. Please wait a moment." },
@@ -39,11 +40,7 @@ export async function POST(request: NextRequest) {
     );
 
     return NextResponse.json(result);
-  } catch (err: any) {
-    console.error("Outfit generation error:", err);
-    return NextResponse.json(
-      { error: err.message || "Failed to generate outfits" },
-      { status: 400 }
-    );
+  } catch (err: unknown) {
+    return handleApiError(err, "Outfit generation error");
   }
 }

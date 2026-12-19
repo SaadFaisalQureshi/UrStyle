@@ -1,5 +1,6 @@
 "use client";
 
+import { wardrobeImageSrc } from "@/lib/wardrobeImage";
 import React, { useState, useEffect } from "react";
 import {
   X,
@@ -14,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { WardrobeItemDto } from "@/types";
 import { cn } from "@/lib/utils";
+import { fetchAvailableWardrobe } from "@/lib/fetchAvailableWardrobe";
 
 interface ItemPickerModalProps {
   isOpen: boolean;
@@ -39,34 +41,30 @@ export function ItemPickerModal({
   useEffect(() => {
     if (!isOpen) return;
 
+    const controller = new AbortController();
     const fetchWardrobe = async () => {
       setIsLoading(true);
       try {
-        const params = new URLSearchParams();
-        if (categoryFilter && categoryFilter !== "ALL") {
-          // If accessory, also include timepiece and eyewear
-          if (categoryFilter === "ACCESSORY") {
-            params.append("category", "ACCESSORY");
-          } else {
-            params.append("category", categoryFilter);
-          }
-        }
-        params.append("status", "AVAILABLE");
-        params.append("limit", "100");
-
-        const res = await fetch(`/api/wardrobe?${params.toString()}`);
-        if (res.ok) {
-          const data = await res.json();
-          setItems(data.items || []);
-        }
+        const category = categoryFilter === "ALL" ? undefined : categoryFilter;
+        const wardrobe = ["ACCESSORY", "EYEWEAR"].includes(category ?? "")
+          ? (await fetchAvailableWardrobe(controller.signal)).filter((item) => {
+              const isEyewear = item.category === "EYEWEAR" ||
+                (item.category === "ACCESSORY" && /glasses|optical frames/i.test(item.subCategory));
+              return category === "EYEWEAR"
+                ? isEyewear
+                : !isEyewear && ["ACCESSORY", "TIMEPIECE", "BAG", "JEWELRY", "HEADWEAR"].includes(item.category);
+            })
+          : await fetchAvailableWardrobe(controller.signal, category);
+        if (!controller.signal.aborted) setItems(wardrobe);
       } catch (err) {
-        console.error("Failed to load items for picker:", err);
+        if (!controller.signal.aborted) console.error("Failed to load items for picker:", err);
       } finally {
-        setIsLoading(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       }
     };
 
-    fetchWardrobe();
+    void fetchWardrobe();
+    return () => controller.abort();
   }, [isOpen, categoryFilter]);
 
   if (!isOpen) return null;
@@ -151,9 +149,9 @@ export function ItemPickerModal({
                   >
                     {/* Visual */}
                     <div className="relative aspect-square w-full rounded-lg bg-atelier-200/50 border border-border/60 overflow-hidden flex items-center justify-center mb-2.5">
-                      {item.imageUrl ? (
+                      {wardrobeImageSrc(item) ? (
                         <img
-                          src={item.imageUrl}
+                          src={wardrobeImageSrc(item)}
                           alt={item.name}
                           className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
                         />

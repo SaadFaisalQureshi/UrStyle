@@ -1,4 +1,38 @@
 import { z } from "zod";
+import { normalizeHexColor } from "../../../lib/colorUtils.ts";
+
+const NormalizedHexRequired = z
+  .string()
+  .min(1, "Primary color is required")
+  .transform((val, ctx) => {
+    const normalized = normalizeHexColor(val);
+    if (!normalized) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Invalid color "${val}". Provide a #RRGGBB hex code or recognized color name.`,
+      });
+      return z.NEVER;
+    }
+    return normalized;
+  });
+
+const NormalizedHexOptional = z
+  .string()
+  .nullable()
+  .optional()
+  .transform((val, ctx) => {
+    if (val === undefined) return undefined;
+    if (val === null || val.trim() === "") return null;
+    const normalized = normalizeHexColor(val);
+    if (!normalized) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Invalid secondary color "${val}". Provide a #RRGGBB hex code or recognized color name.`,
+      });
+      return z.NEVER;
+    }
+    return normalized;
+  });
 
 export const CreateWardrobeItemSchema = z.object({
   name: z.string().min(2, "Item name must be at least 2 characters").max(100),
@@ -17,8 +51,8 @@ export const CreateWardrobeItemSchema = z.object({
   subCategory: z.string().min(1, "Subcategory is required").max(60),
   brand: z.string().max(60).nullable().optional(),
   size: z.string().max(30).nullable().optional(),
-  colorPrimary: z.string().min(1, "Primary color is required"),
-  colorSecondary: z.string().nullable().optional(),
+  colorPrimary: NormalizedHexRequired,
+  colorSecondary: NormalizedHexOptional,
   pattern: z
     .enum([
       "SOLID",
@@ -112,8 +146,8 @@ export const WardrobeQueryFilterSchema = z.object({
   search: z.string().optional(),
   sortBy: z.enum(["recently_added", "most_worn", "name", "brand"]).default("recently_added"),
   isFavorite: z.boolean().optional(),
-  limit: z.number().min(1).max(100).default(50),
-  offset: z.number().min(0).default(0),
+  limit: z.number().int().min(1).max(100).default(50),
+  offset: z.number().int().min(0).max(2_147_483_647).default(0),
 });
 
 export type CreateWardrobeItemInput = z.infer<typeof CreateWardrobeItemSchema>;

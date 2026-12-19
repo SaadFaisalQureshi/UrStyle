@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { wardrobeService } from "@/modules/digital-wardrobe/services/wardrobeService";
 import { UpdateWardrobeItemSchema } from "@/modules/digital-wardrobe/validations";
+import { handleApiError } from "@/lib/apiError";
 
 interface RouteParams {
   params: {
@@ -23,11 +24,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
     const item = await wardrobeService.getItem(params.id, user.id);
     return NextResponse.json(item);
-  } catch (err: any) {
-    return NextResponse.json(
-      { error: err.message || "Failed to fetch item" },
-      { status: 404 }
-    );
+  } catch (err: unknown) {
+    return handleApiError(err, "Fetch wardrobe item error");
   }
 }
 
@@ -48,11 +46,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
     const updated = await wardrobeService.editItem(params.id, user.id, validatedData);
     return NextResponse.json(updated);
-  } catch (err: any) {
-    return NextResponse.json(
-      { error: err.message || "Failed to update item" },
-      { status: 400 }
-    );
+  } catch (err: unknown) {
+    return handleApiError(err, "Update wardrobe item error");
   }
 }
 
@@ -70,10 +65,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
 
     await wardrobeService.removeItem(params.id, user.id);
     return NextResponse.json({ success: true });
-  } catch (err: any) {
-    return NextResponse.json(
-      { error: err.message || "Failed to delete item" },
-      { status: 400 }
-    );
+  } catch (err: unknown) {
+    return handleApiError(err, "Delete wardrobe item error");
   }
 }

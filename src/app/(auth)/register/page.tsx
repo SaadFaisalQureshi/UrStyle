@@ -36,6 +36,7 @@ export default function RegisterPage() {
         email: email.trim(),
         password,
         options: {
+          emailRedirectTo: `${window.location.origin}/auth/callback?next=/onboarding`,
           data: {
             display_name: displayName.trim(),
           },
@@ -43,7 +44,7 @@ export default function RegisterPage() {
       });
 
       if (error) {
-        setErrorMsg(error.message);
+        setErrorMsg("Could not create your account. Try signing in if you already have an account.");
         setIsLoading(false);
         return;
       }
@@ -79,8 +80,8 @@ export default function RegisterPage() {
         router.push("/onboarding");
         router.refresh();
       }
-    } catch (err: any) {
-      setErrorMsg(err.message || "An unexpected error occurred during registration.");
+    } catch {
+      setErrorMsg("Could not create your account. Please try again.");
       setIsLoading(false);
     }
   };
@@ -121,8 +122,9 @@ export default function RegisterPage() {
           )}
 
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-foreground">Your Name</label>
+            <label htmlFor="register-name" className="text-xs font-medium text-foreground">Your Name</label>
             <Input
+              id="register-name"
               type="text"
               placeholder="Julian Laurent"
               value={displayName}
@@ -134,8 +136,9 @@ export default function RegisterPage() {
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-foreground">Email Address</label>
+            <label htmlFor="register-email" className="text-xs font-medium text-foreground">Email Address</label>
             <Input
+              id="register-email"
               type="email"
               placeholder="sartorial@styleos.atelier"
               value={email}
@@ -147,8 +150,9 @@ export default function RegisterPage() {
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-foreground">Password</label>
+            <label htmlFor="register-password" className="text-xs font-medium text-foreground">Password</label>
             <Input
+              id="register-password"
               type="password"
               placeholder="Minimum 8 characters"
               value={password}

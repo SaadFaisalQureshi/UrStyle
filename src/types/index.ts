@@ -148,7 +148,6 @@ export interface WardrobeItemDto {
   imageUrl?: string | null;
   thumbnailUrl?: string | null;
   storagePath?: string | null;
-  isArchived: boolean;
   isFavorite: boolean;
   wearCount: number;
   lastWornAt?: string | null;
@@ -224,12 +223,14 @@ export interface GarmentTransform {
 }
 
 export interface AvatarGarmentRenderItem {
+  wardrobeItemId: string;
   slot: GarmentSlot;
   garmentAssetUrl: string;
   color: string;
   roughness: number;
   metalness: number;
   transform?: GarmentTransform;
+  name?: string;
 }
 
 export interface StudioEnvironmentSettings {

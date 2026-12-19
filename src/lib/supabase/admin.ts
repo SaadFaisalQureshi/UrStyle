@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { ApiDomainError } from "../apiErrorCore";
 
 // Administrative Supabase client with service_role key
 // WARNING: Strictly for server-side trusted processes, webhooks, or background jobs.
@@ -8,7 +9,7 @@ export function createAdminClient() {
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 
   if (!serviceRoleKey || serviceRoleKey === "placeholder-service-role-key") {
-    // Return standard client or notify if service role key is not configured
+    throw new ApiDomainError("Private wardrobe storage is unavailable", 503);
   }
 
   return createClient(supabaseUrl, serviceRoleKey, {

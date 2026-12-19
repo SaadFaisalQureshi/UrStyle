@@ -4,6 +4,7 @@ import { authRepository } from "@/modules/authentication/repositories/authReposi
 import { savedOutfitService } from "@/modules/saved-outfits/services/savedOutfitService";
 import { SaveOutfitEnsembleSchema } from "@/modules/saved-outfits/validations";
 import { checkRateLimit } from "@/lib/rateLimit";
+import { handleApiError } from "@/lib/apiError";
 
 export async function POST(request: NextRequest) {
   try {
@@ -18,7 +19,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Rate limiting
-    const rl = checkRateLimit(`custom-outfit:${user.id}`, { limit: 20, windowMs: 60_000 });
+    const rl = await checkRateLimit(`custom-outfit:${user.id}`, { limit: 20, windowMs: 60_000 });
     if (!rl.allowed) {
       return NextResponse.json(
         { error: "Too many outfit save requests. Please wait a moment." },
@@ -30,6 +31,20 @@ export async function POST(request: NextRequest) {
 
     const rawBody = await request.json();
 
+    interface RawCustomItem {
+      wardrobeItemId?: string;
+      id?: string;
+      slot?: string;
+      layerIndex?: number;
+    }
+    interface RawStylingInstruction {
+      slot?: string;
+      instruction?: string;
+      action?: string;
+      tipType?: string;
+      category?: string;
+    }
+
     const formattedPayload = {
       title: rawBody.title || "Custom Wardrobe Ensemble",
       description: rawBody.description,
@@ -39,17 +54,17 @@ export async function POST(request: NextRequest) {
       generationSource: "MANUAL_BUILDER",
       compatibilityScore: rawBody.compatibilityScore != null ? Number(rawBody.compatibilityScore) : null,
       items: Array.isArray(rawBody.items)
-        ? rawBody.items.map((it: any) => ({
+        ? (rawBody.items as RawCustomItem[]).map((it) => ({
             wardrobeItemId: it.wardrobeItemId || it.id,
             slot: it.slot || "INNER_TOP",
             layerIndex: it.layerIndex ?? 0,
           }))
         : [],
       stylingInstructions: Array.isArray(rawBody.stylingInstructions)
-        ? rawBody.stylingInstructions.map((si: any) => ({
-            slot: si.slot || "INNER_TOP",
+        ? (rawBody.stylingInstructions as Array<string | RawStylingInstruction>).map((si) => ({
+            slot: typeof si === "string" ? "INNER_TOP" : si.slot || "INNER_TOP",
             instruction: typeof si === "string" ? si : si.instruction || si.action,
-            tipType: si.tipType || si.category || "LAYER",
+            tipType: typeof si === "string" ? "LAYER" : si.tipType || si.category || "LAYER",
           }))
         : undefined,
       notes: rawBody.notes,
@@ -60,12 +75,7 @@ export async function POST(request: NextRequest) {
     const savedOutfit = await savedOutfitService.saveOutfitEnsemble(user.id, validatedInput);
 
     return NextResponse.json(savedOutfit, { status: 201 });
-  } catch (err: any) {
-    console.error("Save custom outfit error:", err);
-    const isClientError = err.name === "ZodError" || err.message?.includes("Security exception");
-    return NextResponse.json(
-      { error: err.message || "Failed to save custom outfit" },
-      { status: isClientError ? 400 : 500 }
-    );
+  } catch (err: unknown) {
+    return handleApiError(err, "Save custom outfit error");
   }
 }

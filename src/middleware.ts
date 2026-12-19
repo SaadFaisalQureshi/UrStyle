@@ -1,5 +1,11 @@
-import { createServerClient, type CookieOptions } from "@supabase/ssr";
+import { createServerClient, type SetAllCookies } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  isAuthPageRoute,
+  isPublicPageRoute,
+  isSupabaseEnvValid,
+} from "@/lib/middlewareAuth";
+import { sanitizeRedirectPath } from "@/lib/redirectSafety";
 
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({
@@ -11,49 +17,30 @@ export async function middleware(request: NextRequest) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-  // If Supabase credentials are not yet configured or placeholder in dev, allow passage
-  if (!supabaseUrl || !supabaseAnonKey || supabaseUrl.includes("placeholder")) {
+  if (!isSupabaseEnvValid(supabaseUrl, supabaseAnonKey)) {
+    // Fail closed in production; allow local dev without configured Supabase only in non-production
+    if (process.env.NODE_ENV === "production") {
+      return NextResponse.json(
+        { error: "Server authentication configuration error" },
+        { status: 500 }
+      );
+    }
     return response;
   }
 
-  const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
+  const supabase = createServerClient(supabaseUrl!, supabaseAnonKey!, {
     cookies: {
-      get(name: string) {
-        return request.cookies.get(name)?.value;
+      getAll() {
+        return request.cookies.getAll();
       },
-      set(name: string, value: string, options: CookieOptions) {
-        request.cookies.set({
-          name,
-          value,
-          ...options,
-        });
+      setAll(cookies: Parameters<SetAllCookies>[0]) {
+        cookies.forEach(({ name, value }) => request.cookies.set(name, value));
+        const previousCookies = response.cookies.getAll();
         response = NextResponse.next({
-          request: {
-            headers: request.headers,
-          },
+          request: { headers: request.headers },
         });
-        response.cookies.set({
-          name,
-          value,
-          ...options,
-        });
-      },
-      remove(name: string, options: CookieOptions) {
-        request.cookies.set({
-          name,
-          value: "",
-          ...options,
-        });
-        response = NextResponse.next({
-          request: {
-            headers: request.headers,
-          },
-        });
-        response.cookies.set({
-          name,
-          value: "",
-          ...options,
-        });
+        previousCookies.forEach((cookie) => response.cookies.set(cookie));
+        cookies.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
       },
     },
   });
@@ -62,39 +49,23 @@ export async function middleware(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const { pathname } = request.nextUrl;
+  const { pathname, search } = request.nextUrl;
+  const isAuthRoute = isAuthPageRoute(pathname);
+  const isPublic = isPublicPageRoute(pathname);
 
-  const isAuthRoute =
-    pathname.startsWith("/login") ||
-    pathname.startsWith("/register") ||
-    pathname.startsWith("/forgot-password") ||
-    pathname.startsWith("/reset-password");
-
-  const isProtectedRoute =
-    pathname.startsWith("/dashboard") ||
-    pathname.startsWith("/wardrobe") ||
-    pathname.startsWith("/builder") ||
-    pathname.startsWith("/outfits") ||
-    pathname.startsWith("/studio") ||
-    pathname.startsWith("/saved-outfits") ||
-    pathname.startsWith("/collections") ||
-    pathname.startsWith("/calendar") ||
-    pathname.startsWith("/settings") ||
-    pathname.startsWith("/onboarding");
-
-  // If accessing a protected route without being authenticated -> redirect to login
-  if (!user && isProtectedRoute) {
-    const redirectUrl = new URL("/login", request.url);
-    redirectUrl.searchParams.set("next", pathname);
-    return NextResponse.redirect(redirectUrl);
+  let destination: URL | undefined;
+  if (!user && !isPublic) {
+    destination = new URL("/login", request.url);
+    destination.searchParams.set("next", sanitizeRedirectPath(pathname + search));
+  } else if (user && isAuthRoute) {
+    destination = new URL("/dashboard", request.url);
   }
 
-  // If user is already authenticated and visits login/register -> redirect to dashboard
-  if (user && isAuthRoute) {
-    return NextResponse.redirect(new URL("/dashboard", request.url));
-  }
+  if (!destination) return response;
 
-  return response;
+  const redirect = NextResponse.redirect(destination);
+  response.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
+  return redirect;
 }
 
 export const config = {

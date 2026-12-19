@@ -160,7 +160,7 @@ export function StyleAssistantDrawer({
                       Styling Reason
                     </span>
                     <p className="text-xs text-foreground/80 leading-relaxed italic">
-                      "{rec.stylingReason}"
+                      &quot;{rec.stylingReason}&quot;
                     </p>
                   </div>
                 </div>

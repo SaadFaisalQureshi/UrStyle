@@ -3,7 +3,8 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Box, Plus, Search, Menu, X } from "lucide-react";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { MobileNav } from "./MobileNav";
@@ -59,24 +60,20 @@ export function Navbar() {
             <ThemeToggle />
 
             {/* Quick 3D Studio Launcher */}
-            <Link href="/studio">
-              <Button
-                variant="outline"
-                size="sm"
-                className="hidden sm:inline-flex gap-1.5 text-xs border-border hover:border-accent/40"
-              >
-                <Box className="h-3.5 w-3.5 text-accent" />
-                <span>Virtual Studio</span>
-              </Button>
+            <Link href="/studio"
+              className={cn(buttonVariants({ variant: "outline", size: "sm" }), "hidden sm:inline-flex gap-1.5 text-xs border-border hover:border-accent/40")}
+            >
+              <Box className="h-3.5 w-3.5 text-accent" />
+              <span>Virtual Studio</span>
             </Link>
 
             {/* Quick Add Garment CTA */}
-            <Link href="/wardrobe?action=new">
-              <Button size="sm" variant="default" className="gap-1.5 text-xs">
-                <Plus className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Add Garment</span>
-                <span className="sm:hidden">Add</span>
-              </Button>
+            <Link href="/wardrobe?action=new"
+              className={cn(buttonVariants({ variant: "default", size: "sm" }), "gap-1.5 text-xs")}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Add Garment</span>
+              <span className="sm:hidden">Add</span>
             </Link>
 
             {/* Mobile Hamburger Toggle */}

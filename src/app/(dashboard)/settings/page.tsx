@@ -20,6 +20,7 @@ export default function SettingsPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const aesthetics = [
     { key: "QUIET_LUXURY", label: "Quiet Luxury", desc: "Understated neutral palettes, premium natural fibres, discreet tailoring" },
@@ -36,6 +37,7 @@ export default function SettingsPage() {
       try {
         setIsLoading(true);
         const res = await fetch("/api/user/profile");
+        if (!res.ok) throw new Error("Profile request failed");
         if (res.ok) {
           const data = await res.json();
           if (data.user?.email) setEmail(data.user.email);
@@ -48,8 +50,9 @@ export default function SettingsPage() {
             if (data.profile.heightCm) setHeightCm(data.profile.heightCm);
           }
         }
-      } catch (err: any) {
-        console.error("Failed to load profile:", err);
+      } catch {
+        setLoadFailed(true);
+        setErrorMessage("Could not load your profile. Reload the page before making changes.");
       } finally {
         setIsLoading(false);
       }
@@ -84,9 +87,9 @@ export default function SettingsPage() {
 
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Save profile error:", err);
-      setErrorMessage(err.message || "Failed to persist changes");
+      setErrorMessage(err instanceof Error ? err.message : "Failed to persist changes");
     } finally {
       setIsSaving(false);
     }
@@ -103,7 +106,7 @@ export default function SettingsPage() {
             size="sm"
             variant="default"
             onClick={handleSave}
-            disabled={isSaving || isLoading}
+            disabled={isSaving || isLoading || loadFailed}
             className="gap-2 text-xs bg-accent-deep text-white hover:bg-accent-deep/90 dark:bg-accent dark:text-neutral-900 shadow-subtle"
           >
             {isSaving ? (

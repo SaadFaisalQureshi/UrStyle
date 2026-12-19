@@ -40,18 +40,20 @@ export default function CollectionsPage() {
   const [isPrivate, setIsPrivate] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
 
   // Fetch collections from DB
   const fetchCollections = async () => {
     try {
       setIsLoading(true);
+      setListError(null);
       const res = await fetch("/api/collections");
-      if (res.ok) {
-        const data = await res.json();
-        setCollections(data.collections || []);
-      }
+      if (!res.ok) throw new Error("Could not load collections.");
+      const data = await res.json();
+      setCollections(data.collections || []);
     } catch (err) {
-      console.error("Fetch collections error:", err);
+      setListError("Could not load collections.");
     } finally {
       setIsLoading(false);
     }
@@ -60,6 +62,15 @@ export default function CollectionsPage() {
   useEffect(() => {
     fetchCollections();
   }, []);
+
+  const openCreate = () => {
+    setEditingId(null);
+    setName("");
+    setDescription("");
+    setIsPrivate(true);
+    setErrorMessage(null);
+    setIsModalOpen(true);
+  };
 
   // Handle Create Collection
   const handleCreateCollection = async (e: React.FormEvent) => {
@@ -70,12 +81,12 @@ export default function CollectionsPage() {
     setErrorMessage(null);
 
     try {
-      const res = await fetch("/api/collections", {
-        method: "POST",
+      const res = await fetch(editingId ? `/api/collections/${editingId}` : "/api/collections", {
+        method: editingId ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: name.trim(),
-          description: description.trim() || undefined,
+          description: description.trim() || null,
           isPrivate,
         }),
       });
@@ -90,8 +101,8 @@ export default function CollectionsPage() {
       setIsPrivate(true);
       setIsModalOpen(false);
       fetchCollections();
-    } catch (err: any) {
-      setErrorMessage(err.message || "Failed to create collection");
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : "Failed to create collection");
     } finally {
       setIsSubmitting(false);
     }
@@ -100,17 +111,19 @@ export default function CollectionsPage() {
   // Handle Delete Collection
   const handleDeleteCollection = async (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
+    setListError(null);
     try {
+      const res = await fetch(`/api/collections/${id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error("Could not delete collection.");
       setCollections((prev) => prev.filter((c) => c.id !== id));
-      await fetch(`/api/collections/${id}`, { method: "DELETE" });
     } catch (err) {
-      console.error("Delete collection error:", err);
-      fetchCollections();
+      setListError("Could not delete collection.");
     }
   };
 
   return (
     <div className="space-y-8">
+      {listError && <p role="alert" className="text-sm text-destructive">{listError}</p>}
       <Header
         eyebrow="Thematic Lookbooks • Capsules & Editorial Boards"
         title="Collections"
@@ -120,7 +133,7 @@ export default function CollectionsPage() {
             size="sm"
             variant="default"
             onClick={() => {
-              setIsModalOpen(true);
+              openCreate();
               setErrorMessage(null);
             }}
             className="gap-2 text-xs bg-charcoal text-cream hover:bg-charcoal/90"
@@ -166,6 +179,20 @@ export default function CollectionsPage() {
                         {coll.isPrivate ? <Lock className="h-3 w-3" /> : <Globe className="h-3 w-3" />}
                       </div>
                       <button
+                        type="button"
+                        onClick={() => {
+                          setEditingId(coll.id);
+                          setName(coll.name);
+                          setDescription(coll.description || "");
+                          setIsPrivate(coll.isPrivate);
+                          setErrorMessage(null);
+                          setIsModalOpen(true);
+                        }}
+                        className="p-1 rounded-md bg-card/90 border border-border/80 text-[10px]"
+                      >
+                        Edit
+                      </button>
+                      <button
                         onClick={(e) => handleDeleteCollection(e, coll.id)}
                         className="p-1 rounded-md bg-card/90 backdrop-blur-sm border border-border/80 text-muted-foreground hover:text-red-600 transition-colors shadow-subtle"
                         title="Delete collection"
@@ -209,7 +236,7 @@ export default function CollectionsPage() {
                   <div className="pt-3 border-t border-border/40 flex items-center justify-between text-xs text-muted-foreground">
                     <span className="font-mono text-[10px] uppercase tracking-wider">Curated Board</span>
                     <Link
-                      href="/saved-outfits"
+                      href={`/saved-outfits?collectionId=${encodeURIComponent(coll.id)}`}
                       className="inline-flex items-center gap-1 text-charcoal font-medium group-hover:translate-x-0.5 transition-transform"
                     >
                       <span>Explore</span>
@@ -227,7 +254,7 @@ export default function CollectionsPage() {
           description="Group your saved outfits into seasonal capsules, travel lookbooks, or thematic aesthetics."
           icon={Palette}
           actionLabel="Create Your First Collection"
-          onAction={() => setIsModalOpen(true)}
+          onAction={openCreate}
         />
       )}
 
@@ -239,7 +266,7 @@ export default function CollectionsPage() {
               <div className="flex items-center gap-2">
                 <Palette className="h-4 w-4 text-charcoal" />
                 <h3 className="font-serif text-base font-semibold text-foreground">
-                  New Thematic Collection
+                  {editingId ? "Edit Collection" : "New Thematic Collection"}
                 </h3>
               </div>
               <button
@@ -336,10 +363,10 @@ export default function CollectionsPage() {
                   {isSubmitting ? (
                     <>
                       <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
-                      <span>Creating...</span>
+                      <span>Saving...</span>
                     </>
                   ) : (
-                    <span>Create Collection</span>
+                    <span>{editingId ? "Save Collection" : "Create Collection"}</span>
                   )}
                 </Button>
               </div>

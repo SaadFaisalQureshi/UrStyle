@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
   Shirt,
@@ -18,7 +18,6 @@ import {
   Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { createClient } from "@/lib/supabase/client";
 
 export interface NavItem {
   href: string;
@@ -42,8 +41,8 @@ export const navigationItems: NavItem[] = [
 
 export function Sidebar({ className }: { className?: string }) {
   const pathname = usePathname();
-  const router = useRouter();
   const [isSigningOut, setIsSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState(false);
   const [userName, setUserName] = useState<string>("Atelier Member");
   const [userInitials, setUserInitials] = useState<string>("OS");
 
@@ -74,15 +73,15 @@ export function Sidebar({ className }: { className?: string }) {
 
   const handleSignOut = async () => {
     setIsSigningOut(true);
+    setSignOutError(false);
     try {
-      const supabase = createClient();
-      await supabase.auth.signOut();
-    } catch {}
-    try {
-      await fetch("/api/auth/signout", { method: "POST" });
-    } catch {}
-    router.push("/login");
-    router.refresh();
+      const response = await fetch("/api/auth/signout", { method: "POST" });
+      if (!response.ok) throw new Error("Sign-out request failed");
+      window.location.replace("/login");
+    } catch {
+      setSignOutError(true);
+      setIsSigningOut(false);
+    }
   };
 
   return (
@@ -150,6 +149,7 @@ export function Sidebar({ className }: { className?: string }) {
         </div>
       </div>
 
+      {signOutError && <p role="alert" className="text-xs text-destructive">Could not sign out. Please try again.</p>}
       {/* User / Atelier Profile Footer with Sign Out */}
       <div className="pt-4 border-t border-border/60">
         <div className="flex items-center justify-between p-2 rounded-xl hover:bg-secondary/60 transition-colors">

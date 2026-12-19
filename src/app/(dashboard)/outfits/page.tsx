@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { Header } from "@/components/layout/Header";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/common/EmptyState";
 import { OutfitCardSkeleton } from "@/components/common/LoadingSkeleton";
@@ -43,7 +43,7 @@ const STYLE_TYPES = [
   { key: "MINIMAL", label: "Minimal" },
   { key: "OLD_MONEY", label: "Old Money" },
   { key: "STREETWEAR", label: "Streetwear" },
-  { key: "FORMAL", label: "Formal" },
+  { key: "BUSINESS_FORMAL", label: "Business Formal" },
   { key: "SPORTY", label: "Sporty" },
   { key: "BUSINESS_CASUAL", label: "Business Casual" },
 ];
@@ -71,6 +71,10 @@ export default function OutfitsPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [missingCategories, setMissingCategories] = useState<string[]>([]);
   const [savedOutfitIds, setSavedOutfitIds] = useState<Set<string>>(new Set());
+  const recentIds = useRef<string[]>([]);
+  const activeGeneration = useRef<AbortController>();
+  const savesInProgress = useRef(new Map<string, Promise<void>>());
+  const [generationMessage, setGenerationMessage] = useState<string | null>(null);
 
   // Modal State
   const [selectedOutfit, setSelectedOutfit] = useState<GeneratedOutfitCandidate | null>(null);
@@ -79,9 +83,13 @@ export default function OutfitsPage() {
 
   // Generate Outfits Function
   const handleGenerate = useCallback(async () => {
+    activeGeneration.current?.abort();
+    const controller = new AbortController();
+    activeGeneration.current = controller;
     setIsGenerating(true);
     setErrorMessage(null);
     setMissingCategories([]);
+    setGenerationMessage(null);
 
     try {
       const payload = {
@@ -91,15 +99,18 @@ export default function OutfitsPage() {
         optionalColorPreference: optionalColorPreference || undefined,
         numberOfOutfits,
         excludeRecentlyGeneratedOutfits: excludeRecentlyGenerated,
+        recentOutfitIds: recentIds.current,
       };
 
       const res = await fetch("/api/outfits/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
+        signal: controller.signal,
       });
 
       const data = await res.json();
+      if (controller.signal.aborted) return;
 
       if (!res.ok) {
         throw new Error(data.error || "Failed to generate outfits");
@@ -109,13 +120,17 @@ export default function OutfitsPage() {
         setMissingCategories(data.missingCategories);
         setOutfits([]);
       } else {
-        setOutfits(data.outfits || []);
+        const generated: GeneratedOutfitCandidate[] = data.outfits || [];
+        setOutfits(generated);
+        if (generated.length) recentIds.current = generated.map((outfit) => outfit.id);
+        else setGenerationMessage(data.message || null);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
+      if (controller.signal.aborted) return;
       console.error("Generate error:", err);
-      setErrorMessage(err.message || "An unexpected error occurred during generation");
+      setErrorMessage(err instanceof Error ? err.message : "An unexpected error occurred during generation");
     } finally {
-      setIsGenerating(false);
+      if (!controller.signal.aborted) setIsGenerating(false);
     }
   }, [
     occasion,
@@ -128,12 +143,16 @@ export default function OutfitsPage() {
 
   // Initial generation on mount
   useEffect(() => {
-    handleGenerate();
+    void handleGenerate();
+    return () => activeGeneration.current?.abort();
   }, [handleGenerate]);
 
   // Save outfit handler
   const handleSaveOutfit = async (outfit: GeneratedOutfitCandidate) => {
-    try {
+    if (savedOutfitIds.has(outfit.id)) return;
+    const pending = savesInProgress.current.get(outfit.id);
+    if (pending) return pending;
+    const save = (async () => {
       const payload = {
         title: outfit.title,
         description: outfit.description,
@@ -162,7 +181,8 @@ export default function OutfitsPage() {
       });
 
       if (!res.ok) {
-        throw new Error("Failed to save outfit");
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Failed to save outfit");
       }
 
       setSavedOutfitIds((prev) => {
@@ -170,8 +190,12 @@ export default function OutfitsPage() {
         next.add(outfit.id);
         return next;
       });
-    } catch (err: any) {
-      console.error("Save outfit error:", err);
+    })();
+    savesInProgress.current.set(outfit.id, save);
+    try {
+      await save;
+    } finally {
+      savesInProgress.current.delete(outfit.id);
     }
   };
 
@@ -182,6 +206,7 @@ export default function OutfitsPage() {
 
   return (
     <div className="space-y-6">
+      {generationMessage && <p role="status" className="text-sm text-muted-foreground">{generationMessage}</p>}
       {/* Page Header */}
       <Header
         eyebrow="Deterministic Engine • 100% Rule Harmony"
@@ -414,11 +439,11 @@ export default function OutfitsPage() {
               </p>
             </div>
           </div>
-          <Link href="/wardrobe?action=new" className="shrink-0">
-            <Button size="sm" className="bg-amber-900 text-white hover:bg-amber-950 text-xs gap-1.5">
-              <Plus className="h-3.5 w-3.5" />
-              <span>Add to Wardrobe</span>
-            </Button>
+          <Link href="/wardrobe?action=new"
+            className={cn(buttonVariants({ size: "sm" }), "shrink-0 bg-amber-900 text-white hover:bg-amber-950 text-xs gap-1.5")}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Add to Wardrobe</span>
           </Link>
         </div>
       )}
@@ -461,6 +486,7 @@ export default function OutfitsPage() {
 
       {/* Outfit Details & Styling Advice Modal */}
       <OutfitDetailsModal
+        key={selectedOutfit?.id}
         isOpen={isDetailsOpen}
         onClose={() => setIsDetailsOpen(false)}
         outfit={selectedOutfit}

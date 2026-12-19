@@ -1,13 +1,15 @@
 "use client";
 
+import { wardrobeImageSrc } from "@/lib/wardrobeImage";
 import React, { useState, useEffect, useMemo } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Header } from "@/components/layout/Header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ItemPickerModal } from "@/components/builder/ItemPickerModal";
 import { StyleAssistantDrawer } from "@/components/styling/StyleAssistantDrawer";
 import { ruleEvaluationEngine, DetailedOutfitScore } from "@/modules/outfit-generation-engine/services/ruleEvaluationEngine";
+import { normalizeOccasion, normalizeStyle } from "@/modules/outfit-generation-engine/constants/vocabulary";
 import { styleRuleEvaluator, StylingAnalysisResult } from "@/modules/outfit-styling-engine/services/styleRuleEvaluator";
 import { WardrobeItemDto } from "@/types";
 import {
@@ -29,6 +31,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { fetchAvailableWardrobe } from "@/lib/fetchAvailableWardrobe";
 
 interface SlotConfig {
   key: "TOP" | "BOTTOM" | "FOOTWEAR" | "OUTERWEAR" | "ACCESSORY" | "EYEWEAR";
@@ -44,10 +47,11 @@ const SLOTS: SlotConfig[] = [
   { key: "FOOTWEAR", label: "Footwear", category: "FOOTWEAR", isEssential: true, desc: "Loafers, sneakers, boots, formal shoes" },
   { key: "OUTERWEAR", label: "Outerwear (Optional)", category: "OUTERWEAR", isEssential: false, desc: "Blazers, coats, jackets, overcoats" },
   { key: "ACCESSORY", label: "Accessories (Optional)", category: "ACCESSORY", isEssential: false, desc: "Watches, belts, hats, bags, scarves" },
-  { key: "EYEWEAR", label: "Eyewear (Optional)", category: "ACCESSORY", isEssential: false, desc: "Sunglasses, optical frames" },
+  { key: "EYEWEAR", label: "Eyewear (Optional)", category: "EYEWEAR", isEssential: false, desc: "Sunglasses, optical frames" },
 ];
 
 export default function CustomOutfitBuilderPage() {
+  const router = useRouter();
   // Slots state: maps slot key to selected wardrobe item
   const [selectedItems, setSelectedItems] = useState<Partial<Record<SlotConfig["key"], WardrobeItemDto>>>({});
   // Locked slots state: prevents items from being cleared or changed during random fills
@@ -75,29 +79,29 @@ export default function CustomOutfitBuilderPage() {
   const [availableItems, setAvailableItems] = useState<WardrobeItemDto[]>([]);
 
   useEffect(() => {
+    const controller = new AbortController();
     const fetchWardrobe = async () => {
       try {
-        const res = await fetch("/api/wardrobe?status=AVAILABLE&limit=100");
-        if (res.ok) {
-          const data = await res.json();
-          setAvailableItems(data.items || []);
+        const items = await fetchAvailableWardrobe(controller.signal);
+        if (controller.signal.aborted) return;
+        setAvailableItems(items);
+        const top = items.find((item) => item.category === "TOP");
+        const bottom = items.find((item) => item.category === "BOTTOM");
+        const shoes = items.find((item) => item.category === "FOOTWEAR");
 
-          // Pre-populate initial top, bottom, footwear if available and nothing is selected
-          const top = data.items.find((i: WardrobeItemDto) => i.category === "TOP");
-          const bottom = data.items.find((i: WardrobeItemDto) => i.category === "BOTTOM");
-          const shoes = data.items.find((i: WardrobeItemDto) => i.category === "FOOTWEAR");
-
-          setSelectedItems({
+        setSelectedItems((selected) =>
+          Object.keys(selected).length > 0 ? selected : {
             ...(top ? { TOP: top } : {}),
             ...(bottom ? { BOTTOM: bottom } : {}),
             ...(shoes ? { FOOTWEAR: shoes } : {}),
-          });
-        }
+          }
+        );
       } catch (err) {
-        console.error("Wardrobe initial load error:", err);
+        if (!controller.signal.aborted) console.error("Wardrobe initial load error:", err);
       }
     };
-    fetchWardrobe();
+    void fetchWardrobe();
+    return () => controller.abort();
   }, []);
 
   // Compute active items array
@@ -110,8 +114,8 @@ export default function CustomOutfitBuilderPage() {
     if (activeItemsList.length === 0) return null;
     return ruleEvaluationEngine.scoreOutfit(
       activeItemsList,
-      occasion as any,
-      formality as any,
+      normalizeOccasion(occasion),
+      normalizeStyle(formality),
       season
     );
   }, [activeItemsList, occasion, formality, season]);
@@ -256,8 +260,8 @@ export default function CustomOutfitBuilderPage() {
 
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
-    } catch (err: any) {
-      setSaveError(err.message || "Failed to save outfit");
+    } catch (err: unknown) {
+      setSaveError(err instanceof Error ? err.message : "Failed to save outfit");
     } finally {
       setIsSaving(false);
     }
@@ -299,18 +303,17 @@ export default function CustomOutfitBuilderPage() {
               <span>Style My Fit</span>
             </Button>
 
-            <Link href={virtualStudioUrl}>
-              <Button
+            <Button
                 variant="outline"
                 size="sm"
                 disabled={activeItemsList.length === 0}
+                onClick={() => router.push(virtualStudioUrl)}
                 className="gap-2 text-xs border-border hover:bg-atelier-100"
               >
                 <Box className="h-3.5 w-3.5 text-beige-600" />
                 <span>Virtual Studio</span>
                 <ArrowUpRight className="h-3 w-3 text-muted-foreground" />
-              </Button>
-            </Link>
+            </Button>
 
             <Button
               size="sm"
@@ -374,6 +377,7 @@ export default function CustomOutfitBuilderPage() {
 
               <select
                 value={formality}
+                aria-label="Formality"
                 onChange={(e) => setFormality(e.target.value)}
                 className="h-8 px-2.5 rounded-lg border border-border bg-atelier-100/60 text-xs font-medium text-foreground focus:outline-none"
               >
@@ -442,9 +446,9 @@ export default function CustomOutfitBuilderPage() {
                       )}
                     >
                       {item ? (
-                        item.imageUrl ? (
+                        wardrobeImageSrc(item) ? (
                           <img
-                            src={item.imageUrl}
+                            src={wardrobeImageSrc(item)}
                             alt={item.name}
                             className="h-full w-full object-cover group-hover:scale-105 transition-transform"
                           />
@@ -552,6 +556,7 @@ export default function CustomOutfitBuilderPage() {
                         size="sm"
                         onClick={() => setActivePickerSlot(slot)}
                         className="bg-charcoal text-cream hover:bg-charcoal/90 text-xs h-8 px-3 shadow-subtle flex items-center gap-1.5"
+                        aria-label={`Select ${slot.label}`}
                       >
                         <Plus className="h-3.5 w-3.5" />
                         <span>Select</span>
@@ -597,9 +602,9 @@ export default function CustomOutfitBuilderPage() {
                       key={item.id}
                       className="relative rounded-lg bg-card border border-border/80 overflow-hidden flex items-center justify-center shadow-subtle"
                     >
-                      {item.imageUrl ? (
+                      {wardrobeImageSrc(item) ? (
                         <img
-                          src={item.imageUrl}
+                          src={wardrobeImageSrc(item)}
                           alt={item.name}
                           className="h-full w-full object-cover"
                         />
@@ -711,16 +716,15 @@ export default function CustomOutfitBuilderPage() {
                 <span>Analyze with Style My Fit</span>
               </Button>
 
-              <Link href={virtualStudioUrl} className="w-full">
-                <Button
+              <Button
                   className="w-full bg-charcoal text-cream hover:bg-charcoal/90 text-xs h-10 shadow-subtle flex items-center justify-center gap-2"
                   disabled={activeItemsList.length === 0}
+                  onClick={() => router.push(virtualStudioUrl)}
                 >
                   <Box className="h-4 w-4 text-beige-300" />
                   <span>Send to 3D Virtual Studio</span>
                   <ArrowUpRight className="h-3.5 w-3.5" />
-                </Button>
-              </Link>
+              </Button>
             </div>
           </div>
         </div>

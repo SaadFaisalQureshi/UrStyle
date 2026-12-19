@@ -5,6 +5,8 @@ import {
   SaveOutfitEnsembleSchema,
   BookmarkOutfitSchema,
 } from "../src/modules/saved-outfits/validations/index.ts";
+import { SavedOutfitRepository } from "../src/modules/saved-outfits/repositories/savedOutfitRepository.ts";
+import { prisma } from "../src/lib/prisma.ts";
 
 test("Outfit Saving: Validates complete outfit ensemble schema", () => {
   const payload = {
@@ -65,4 +67,43 @@ test("Bookmark Outfit: Validates bookmark payload with UUIDs", () => {
 
   assert.equal(bookmark.outfitId, "123e4567-e89b-12d3-a456-426614174000");
   assert.equal(bookmark.notes, "To wear on next Friday");
+});
+
+test("SavedOutfit Idempotency: bookmarking the same outfit twice returns one record with no error", async () => {
+  const rows = new Map<string, any>();
+  const originalUpsert = prisma.savedOutfit.upsert;
+  const originalFindOutfit = prisma.outfit.findFirst;
+  (prisma.outfit as any).findFirst = async ({ where }: { where: { id: string; userId: string } }) =>
+    where.userId === "user-1" ? { id: where.id } : null;
+
+  (prisma.savedOutfit as any).upsert = async (args: any) => {
+    const key = `${args.where.userId_outfitId.userId}:${args.where.userId_outfitId.outfitId}`;
+    if (!rows.has(key)) {
+      rows.set(key, {
+        id: `saved-${rows.size + 1}`,
+        userId: args.create.userId,
+        outfitId: args.create.outfitId,
+        collectionId: args.create.collectionId ?? null,
+        notes: args.create.notes ?? null,
+        createdAt: new Date(),
+      });
+    }
+    return rows.get(key);
+  };
+
+  try {
+    const repo = new SavedOutfitRepository();
+    const first = await repo.bookmark("user-1", { outfitId: "123e4567-e89b-12d3-a456-426614174000" });
+    const second = await repo.bookmark("user-1", { outfitId: "123e4567-e89b-12d3-a456-426614174000" });
+
+    assert.equal(first.id, second.id);
+    assert.equal(rows.size, 1);
+    await assert.rejects(repo.bookmark("user-2", {
+      outfitId: "123e4567-e89b-12d3-a456-426614174000",
+    }), /Outfit not found/);
+    assert.equal(rows.size, 1);
+  } finally {
+    (prisma.savedOutfit as any).upsert = originalUpsert;
+    (prisma.outfit as any).findFirst = originalFindOutfit;
+  }
 });

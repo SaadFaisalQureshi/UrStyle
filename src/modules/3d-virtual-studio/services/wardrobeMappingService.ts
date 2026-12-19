@@ -16,6 +16,8 @@ export class WardrobeMappingService {
     const { roughness, metalness } = this.deriveMaterialProperties(item.material, matchedAsset);
 
     return {
+      wardrobeItemId: item.id,
+      name: item.name,
       slot: matchedAsset.slot as GarmentSlot,
       garmentAssetUrl: matchedAsset.modelFileUrl,
       color: item.colorPrimary || "#181716",
@@ -26,16 +28,7 @@ export class WardrobeMappingService {
         rotation: [0, 0, 0],
         scale: matchedAsset.scaleOffset,
       },
-      // Extended metadata for UI & layers tracking
-      wardrobeItemId: item.id,
-      name: item.name,
-      category: item.category,
-      subCategory: item.subCategory,
-      fit: item.fit,
-      secondaryColor: item.colorSecondary,
-      imageUrl: item.imageUrl,
-      material: item.material,
-    } as any;
+    };
   }
 
   /**

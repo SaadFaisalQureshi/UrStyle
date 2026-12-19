@@ -16,6 +16,59 @@ export const DEFAULT_SCORING_WEIGHTS: ScoringWeights = {
   patternCompatibility: 0.05,
 };
 
+/**
+ * Search pruning & budget guardrails for combinatorial generation
+ */
+export const PRUNE_PER_CATEGORY = 8;
+export const MAX_CANDIDATES_EVALUATED = 5000;
+export const GENERATION_TIME_BUDGET_MS = 1500;
+
+export type SeasonKey = "SPRING" | "SUMMER" | "FALL" | "WINTER" | "ALL_SEASON";
+export type SeasonClimate = "warm" | "mild" | "cold" | "neutral";
+
+export interface SeasonClimateConfig {
+  climate: SeasonClimate;
+  allowOuterwear: boolean;
+  encourageOuterwear: boolean;
+  heavyOuterwearPenalty: number;
+}
+
+export const SEASON_CLIMATE_MAP: Record<SeasonKey, SeasonClimateConfig> = {
+  SUMMER: {
+    climate: "warm",
+    allowOuterwear: false,
+    encourageOuterwear: false,
+    heavyOuterwearPenalty: 0.25,
+  },
+  SPRING: {
+    climate: "mild",
+    allowOuterwear: true,
+    encourageOuterwear: false,
+    heavyOuterwearPenalty: 0.12,
+  },
+  FALL: {
+    climate: "cold",
+    allowOuterwear: true,
+    encourageOuterwear: true,
+    heavyOuterwearPenalty: 0,
+  },
+  WINTER: {
+    climate: "cold",
+    allowOuterwear: true,
+    encourageOuterwear: true,
+    heavyOuterwearPenalty: 0,
+  },
+  ALL_SEASON: {
+    climate: "neutral",
+    allowOuterwear: true,
+    encourageOuterwear: false,
+    heavyOuterwearPenalty: 0,
+  },
+};
+
+export const HEAVY_OUTERWEAR_MATERIALS = ["WOOL", "FLEECE", "CASHMERE"] as const;
+export const HEAVY_OUTERWEAR_SUBCATEGORIES = ["Coats", "Overcoats", "Heavy Jackets"] as const;
+
 export const OCCASIONS_MAP = {
   UNIVERSITY: { label: "University", formality: "CASUAL", defaultStyles: ["CASUAL", "STREETWEAR", "MINIMALIST"] },
   OFFICE: { label: "Office", formality: "BUSINESS_CASUAL", defaultStyles: ["SMART_CASUAL", "CLASSIC_TAILORING", "QUIET_LUXURY"] },

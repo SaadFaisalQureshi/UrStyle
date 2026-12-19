@@ -2,17 +2,18 @@
 
 import React from "react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Sparkles, Box, Bookmark, ArrowUpRight, Shirt } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export interface OutfitCardProps {
   id: string;
+  outfitId?: string;
   title: string;
   occasion: string;
   formality: string;
   season?: string;
-  compatibilityScore: number;
+  compatibilityScore?: number | null;
   items: Array<{
     id?: string;
     wardrobeItemId?: string;
@@ -30,6 +31,7 @@ export interface OutfitCardProps {
 
 export function OutfitCard({
   id,
+  outfitId,
   title,
   occasion,
   formality,
@@ -46,11 +48,11 @@ export function OutfitCard({
     .filter(Boolean)
     .join(",");
 
-  const studioUrl = itemIds
-    ? `/studio?items=${encodeURIComponent(itemIds)}&outfitId=${encodeURIComponent(id)}`
-    : `/studio?outfitId=${encodeURIComponent(id)}`;
+  const studioUrl = outfitId
+    ? `/studio?outfitId=${encodeURIComponent(outfitId)}`
+    : itemIds ? `/studio?items=${encodeURIComponent(itemIds)}` : "/studio";
 
-  const scorePct = Math.round(compatibilityScore * 100);
+  const scorePct = compatibilityScore == null ? null : Math.round(compatibilityScore * 100);
 
   return (
     <div
@@ -77,10 +79,12 @@ export function OutfitCard({
         </div>
 
         {/* Harmony Score Badge */}
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-beige-100 border border-beige-300 text-charcoal shrink-0 shadow-subtle">
-          <Sparkles className="h-3 w-3 text-beige-600" />
-          <span className="text-xs font-mono font-semibold">{scorePct}%</span>
-        </div>
+        {scorePct !== null && (
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-beige-100 border border-beige-300 text-charcoal shrink-0 shadow-subtle">
+            <Sparkles className="h-3 w-3 text-beige-600" />
+            <span className="text-xs font-mono font-semibold">{scorePct}%</span>
+          </div>
+        )}
       </div>
 
       {/* Visual Garment Collage Stage (Essembl Style) */}
@@ -154,12 +158,13 @@ export function OutfitCard({
             <span>{isSaved ? "Saved" : "Save look"}</span>
           </button>
 
-          <Link href={studioUrl}>
-            <Button variant="outline" size="sm" className="gap-1.5 text-xs font-medium border-border hover:border-charcoal/40 shadow-subtle">
-              <Box className="h-3.5 w-3.5 text-beige-600" />
-              <span>Virtual Studio</span>
-              <ArrowUpRight className="h-3 w-3 text-muted-foreground" />
-            </Button>
+          <Link href={studioUrl} className={buttonVariants({
+            variant: "outline", size: "sm",
+            className: "gap-1.5 text-xs font-medium border-border hover:border-charcoal/40 shadow-subtle",
+          })}>
+            <Box className="h-3.5 w-3.5 text-beige-600" />
+            <span>Virtual Studio</span>
+            <ArrowUpRight className="h-3 w-3 text-muted-foreground" />
           </Link>
         </div>
       </div>

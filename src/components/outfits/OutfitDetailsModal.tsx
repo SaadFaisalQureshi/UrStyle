@@ -1,5 +1,6 @@
 "use client";
 
+import { wardrobeImageSrc } from "@/lib/wardrobeImage";
 import React, { useState } from "react";
 import Link from "next/link";
 import {
@@ -16,7 +17,7 @@ import {
   Loader2,
   Info,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { GeneratedOutfitCandidate } from "@/modules/outfit-generation-engine/types";
 import { cn } from "@/lib/utils";
@@ -37,20 +38,23 @@ export function OutfitDetailsModal({
   isSaved = false,
 }: OutfitDetailsModalProps) {
   const [isSaving, setIsSaving] = useState(false);
-  const [saveSuccess, setSaveSuccess] = useState(isSaved);
+  const [savedLocally, setSaveSuccess] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const saveSuccess = isSaved || savedLocally;
 
   if (!isOpen || !outfit) return null;
 
   const scorePct = Math.round(outfit.score.compositeScore * 100);
 
   const handleSave = async () => {
-    if (!onSave || saveSuccess) return;
+    if (!onSave || saveSuccess || isSaving) return;
     setIsSaving(true);
+    setSaveError(null);
     try {
       await onSave(outfit);
       setSaveSuccess(true);
     } catch (err) {
-      console.error("Save error:", err);
+      setSaveError(err instanceof Error ? err.message : "Could not save this outfit.");
     } finally {
       setIsSaving(false);
     }
@@ -59,6 +63,7 @@ export function OutfitDetailsModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 md:p-8 bg-charcoal/60 backdrop-blur-sm animate-fade-in">
       <div className="relative w-full max-w-3xl max-h-[92vh] flex flex-col rounded-2xl bg-card border border-border shadow-2xl overflow-hidden animate-slide-up">
+        {saveError && <p role="alert" className="px-5 pt-3 text-xs text-destructive">{saveError}</p>}
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-card/95">
           <div className="flex items-center gap-3">
@@ -105,9 +110,9 @@ export function OutfitDetailsModal({
                     className="p-3 rounded-xl border border-border bg-atelier-100/50 flex flex-col space-y-2 hover:border-charcoal/30 transition-colors"
                   >
                     <div className="relative aspect-square w-full rounded-lg bg-card border border-border/80 overflow-hidden flex items-center justify-center">
-                      {item.imageUrl ? (
+                      {wardrobeImageSrc(item) ? (
                         <img
-                          src={item.imageUrl}
+                          src={wardrobeImageSrc(item)}
                           alt={item.name}
                           className="h-full w-full object-cover"
                         />
@@ -399,15 +404,12 @@ export function OutfitDetailsModal({
             <span>{saveSuccess ? "Saved to Outfits" : "Save Outfit"}</span>
           </Button>
 
-          <Link
-            href={`/studio?items=${outfit.items.map((i) => i.item.id).join(",")}`}
-            className="flex-1"
+          <Link href={`/studio?items=${outfit.items.map((i) => i.item.id).join(",")}`}
+            className={cn(buttonVariants({  }), "flex-1 w-full bg-charcoal text-cream hover:bg-charcoal/90 text-xs h-10 shadow-subtle flex items-center justify-center gap-1.5")}
           >
-            <Button className="w-full bg-charcoal text-cream hover:bg-charcoal/90 text-xs h-10 shadow-subtle flex items-center justify-center gap-1.5">
-              <Box className="h-3.5 w-3.5 text-beige-300" />
-              <span>Try in 3D Virtual Studio</span>
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </Button>
+            <Box className="h-3.5 w-3.5 text-beige-300" />
+            <span>Try in 3D Virtual Studio</span>
+            <ArrowUpRight className="h-3.5 w-3.5" />
           </Link>
         </div>
       </div>

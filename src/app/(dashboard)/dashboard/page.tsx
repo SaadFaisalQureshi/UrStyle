@@ -1,5 +1,6 @@
 "use client";
 
+import { wardrobeImageSrc } from "@/lib/wardrobeImage";
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { StatCard } from "@/components/common/StatCard";
@@ -8,7 +9,8 @@ import { OutfitCard } from "@/components/common/OutfitCard";
 import { OutfitOfTheDayCard } from "@/components/common/OutfitOfTheDayCard";
 import { SectionHeader } from "@/components/common/SectionHeader";
 import { EmptyState } from "@/components/common/EmptyState";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
   Shirt,
   Sparkles,
@@ -20,16 +22,24 @@ import {
   Tag,
   Loader2,
 } from "lucide-react";
+import type { OutfitDto, WardrobeItemDto } from "@/types";
+
+interface DashboardSavedOutfitEntry {
+  id: string;
+  outfit: OutfitDto & {
+    stylingInstructions?: Array<{ instruction: string }>;
+  };
+}
 
 export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [userName, setUserName] = useState<string>("there");
   const [totalItems, setTotalItems] = useState<number>(0);
-  const [recentGarments, setRecentGarments] = useState<any[]>([]);
-  const [recentOutfits, setRecentOutfits] = useState<any[]>([]);
+  const [recentGarments, setRecentGarments] = useState<WardrobeItemDto[]>([]);
+  const [recentOutfits, setRecentOutfits] = useState<DashboardSavedOutfitEntry[]>([]);
   const [totalSavedOutfits, setTotalSavedOutfits] = useState<number>(0);
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
-  const [savedOutfitIds, setSavedOutfitIds] = useState<string[]>([]);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadDashboardData() {
@@ -62,18 +72,19 @@ export default function DashboardPage() {
         }
 
         if (wardrobeData) {
+          const itemsList: WardrobeItemDto[] = wardrobeData.items || [];
           setTotalItems(wardrobeData.total || 0);
-          setRecentGarments(wardrobeData.items || []);
-          const favs = (wardrobeData.items || [])
-            .filter((i: any) => i.isFavorite)
-            .map((i: any) => i.id);
+          setRecentGarments(itemsList);
+          const favs = itemsList
+            .filter((i) => i.isFavorite)
+            .map((i) => i.id);
           setFavoriteIds(favs);
         }
 
         if (outfitsData?.savedOutfits) {
-          setTotalSavedOutfits(outfitsData.savedOutfits.length);
-          setRecentOutfits(outfitsData.savedOutfits.slice(0, 4));
-          setSavedOutfitIds(outfitsData.savedOutfits.map((o: any) => o.id));
+          const savedList: DashboardSavedOutfitEntry[] = outfitsData.savedOutfits;
+          setTotalSavedOutfits(savedList.length);
+          setRecentOutfits(savedList.slice(0, 4));
         }
       } catch (err) {
         console.error("Dashboard data load error:", err);
@@ -85,21 +96,34 @@ export default function DashboardPage() {
     loadDashboardData();
   }, []);
 
-  const toggleFavorite = (id: string) => {
-    setFavoriteIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
+  const toggleFavorite = async (id: string) => {
+    const isFavorite = !favoriteIds.includes(id);
+    setActionError(null);
+    try {
+      const response = await fetch(`/api/wardrobe/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isFavorite }),
+      });
+      if (!response.ok) throw new Error("Could not update this favorite.");
+      setFavoriteIds((previous) => [
+        ...previous.filter((item) => item !== id),
+        ...(isFavorite ? [id] : []),
+      ]);
+    } catch {
+      setActionError("Could not update this favorite.");
+    }
   };
 
   const toggleBookmark = async (id: string) => {
-    const isCurrentlySaved = savedOutfitIds.includes(id);
-    if (isCurrentlySaved) {
-      setSavedOutfitIds((prev) => prev.filter((item) => item !== id));
-      try {
-        await fetch(`/api/saved-outfits/${id}`, { method: "DELETE" });
-      } catch (e) {
-        console.error(e);
-      }
+    setActionError(null);
+    try {
+      const response = await fetch(`/api/saved-outfits/${id}`, { method: "DELETE" });
+      if (!response.ok) throw new Error("Could not remove this saved outfit.");
+      setRecentOutfits((previous) => previous.filter((entry) => entry.id !== id));
+      setTotalSavedOutfits((previous) => Math.max(0, previous - 1));
+    } catch {
+      setActionError("Could not remove this saved outfit.");
     }
   };
 
@@ -108,29 +132,31 @@ export default function DashboardPage() {
     if (recentOutfits.length > 0) {
       const entry = recentOutfits[0];
       const outfit = entry.outfit;
-      const pieces = (outfit?.items || []).map((it: any) => ({
+      const pieces = (outfit?.items || []).map((it) => ({
         id: it.wardrobeItem?.id || it.wardrobeItemId,
         slot: it.slot,
         item: it.wardrobeItem?.name || "Garment",
         category: it.wardrobeItem?.category,
         color: it.wardrobeItem?.colorPrimary || "#292624",
         brand: it.wardrobeItem?.brand,
-        imageUrl: it.wardrobeItem?.imageUrl,
+        imageUrl: it.wardrobeItem && wardrobeImageSrc(it.wardrobeItem),
       }));
       return {
         id: outfit?.id || entry.id,
         title: outfit?.title || "Harmonized Daily Ensemble",
         occasion: outfit?.occasion || "CASUAL_OUTING",
         formality: outfit?.formality || "SMART_CASUAL",
-        compatibilityScore: outfit?.compatibilityScore ?? 0.95,
-        stylingTip: outfit?.stylingInstructions?.[0]?.instruction || outfit?.description,
+        compatibilityScore: outfit?.compatibilityScore ?? undefined,
+        stylingTip: outfit?.stylingInstructions?.[0]?.instruction || outfit?.description || undefined,
         pieces,
       };
     } else if (recentGarments.length > 0) {
       const top = recentGarments.find((g) => g.category === "TOP") || recentGarments[0];
       const bottom = recentGarments.find((g) => g.category === "BOTTOM" && g.id !== top?.id) || recentGarments[1];
       const shoes = recentGarments.find((g) => g.category === "FOOTWEAR" && g.id !== top?.id && g.id !== bottom?.id) || recentGarments[2];
-      const itemsToUse = [top, bottom, shoes].filter(Boolean);
+      const itemsToUse = Array.from(
+        new Map([top, bottom, shoes].filter(Boolean).map((item) => [item.id, item])).values()
+      );
 
       const pieces = itemsToUse.map((g, idx) => ({
         id: g.id,
@@ -139,7 +165,7 @@ export default function DashboardPage() {
         category: g.category,
         color: g.colorPrimary || "#292624",
         brand: g.brand,
-        imageUrl: g.imageUrl,
+        imageUrl: wardrobeImageSrc(g),
       }));
 
       return {
@@ -147,7 +173,6 @@ export default function DashboardPage() {
         title: "Daily Wardrobe Rotation",
         occasion: "CASUAL_OUTING",
         formality: "SMART_CASUAL",
-        compatibilityScore: 0.94,
         stylingTip: "Pair your essential wardrobe pieces with balanced color harmony and intentional proportions.",
         pieces,
       };
@@ -157,6 +182,7 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-10">
+      {actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
       {/* Welcome Editorial Section */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-6 border-b border-border/70">
         <div className="space-y-1.5">
@@ -175,29 +201,29 @@ export default function DashboardPage() {
 
         {/* Quick Action Buttons */}
         <div className="flex flex-wrap items-center gap-2.5">
-          <Link href="/wardrobe?action=new">
-            <Button size="sm" variant="default" className="gap-2 text-xs">
-              <Plus className="h-3.5 w-3.5" />
-              <span>Add Garment</span>
-            </Button>
+          <Link href="/wardrobe?action=new"
+            className={cn(buttonVariants({ variant: "default", size: "sm" }), "gap-2 text-xs")}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Add Garment</span>
           </Link>
-          <Link href="/outfits">
-            <Button size="sm" variant="secondary" className="gap-2 text-xs">
-              <Sparkles className="h-3.5 w-3.5 text-beige-600" />
-              <span>Generate Fit</span>
-            </Button>
+          <Link href="/outfits"
+            className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "gap-2 text-xs")}
+          >
+            <Sparkles className="h-3.5 w-3.5 text-beige-600" />
+            <span>Generate Fit</span>
           </Link>
-          <Link href="/builder">
-            <Button size="sm" variant="outline" className="gap-2 text-xs">
-              <Sparkles className="h-3.5 w-3.5 text-stone-500" />
-              <span>Custom Builder</span>
-            </Button>
+          <Link href="/builder"
+            className={cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-2 text-xs")}
+          >
+            <Sparkles className="h-3.5 w-3.5 text-stone-500" />
+            <span>Custom Builder</span>
           </Link>
-          <Link href="/studio">
-            <Button size="sm" variant="outline" className="gap-2 text-xs">
-              <Box className="h-3.5 w-3.5 text-beige-600" />
-              <span>3D Studio</span>
-            </Button>
+          <Link href="/studio"
+            className={cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-2 text-xs")}
+          >
+            <Box className="h-3.5 w-3.5 text-beige-600" />
+            <span>3D Studio</span>
           </Link>
         </div>
       </div>
@@ -251,11 +277,11 @@ export default function DashboardPage() {
               subtitle="Your newest catalog additions with fabric, color, and formality attributes."
               eyebrow="Closet Catalog"
               action={
-                <Link href="/wardrobe">
-                  <Button variant="outline" size="sm" className="gap-1 text-xs">
-                    <span>View Full Wardrobe ({totalItems})</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </Button>
+                <Link href="/wardrobe"
+                  className={cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-1 text-xs")}
+                >
+                  <span>View Full Wardrobe ({totalItems})</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               }
             />
@@ -266,6 +292,7 @@ export default function DashboardPage() {
                   <GarmentCard
                     key={garment.id}
                     {...garment}
+                    imageUrl={wardrobeImageSrc(garment)}
                     isFavorite={favoriteIds.includes(garment.id)}
                     onFavoriteToggle={toggleFavorite}
                   />
@@ -289,11 +316,11 @@ export default function DashboardPage() {
               subtitle="Combinations calculated through deterministic color harmony and silhouette tension rules."
               eyebrow="StyleOS Engine Output"
               action={
-                <Link href="/outfits">
-                  <Button variant="outline" size="sm" className="gap-1 text-xs">
-                    <span>Open Styling Engine</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </Button>
+                <Link href="/outfits"
+                  className={cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-1 text-xs")}
+                >
+                  <span>Open Styling Engine</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               }
             />
@@ -302,29 +329,31 @@ export default function DashboardPage() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {recentOutfits.map((entry) => {
                   const outfit = entry.outfit;
-                  const items = (outfit?.items || []).map((it: any) => ({
+                  const items = (outfit?.items || []).map((it) => ({
+                    wardrobeItemId: it.wardrobeItemId,
                     slot: it.slot,
                     name: it.wardrobeItem?.name || "Garment",
                     category: it.wardrobeItem?.category || "TOP",
                     colorPrimary: it.wardrobeItem?.colorPrimary || "#292624",
-                    imageUrl: it.wardrobeItem?.imageUrl || undefined,
+                    imageUrl: it.wardrobeItem && wardrobeImageSrc(it.wardrobeItem),
                   }));
 
                   return (
                     <OutfitCard
                       key={entry.id}
                       id={entry.id}
+                      outfitId={outfit.id}
                       title={outfit?.title || "Curated Ensemble"}
                       occasion={outfit?.occasion || "CASUAL_OUTING"}
                       formality={outfit?.formality || "SMART_CASUAL"}
-                      compatibilityScore={outfit?.compatibilityScore ?? 0.9}
+                      compatibilityScore={outfit?.compatibilityScore}
                       items={items}
                       stylingTip={
                         outfit?.stylingInstructions?.[0]?.instruction ||
                         outfit?.description ||
                         "Balanced silhouette."
                       }
-                      isSaved={savedOutfitIds.includes(entry.id)}
+                      isSaved
                       onBookmarkToggle={() => toggleBookmark(entry.id)}
                     />
                   );

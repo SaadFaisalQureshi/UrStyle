@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
 import { createClient } from "@/lib/supabase/client";
+import { sanitizeRedirectPath } from "@/lib/redirectSafety";
 import { AlertCircle, ArrowRight, Loader2 } from "lucide-react";
 
 function LoginForm() {
@@ -17,7 +18,9 @@ function LoginForm() {
 
   const searchParams = useSearchParams();
   const router = useRouter();
-  const next = searchParams.get("next") || "/dashboard";
+  const next = sanitizeRedirectPath(searchParams.get("next"), "/dashboard");
+  const callbackFailed = searchParams.get("error") === "auth_callback_failed";
+  const visibleError = errorMsg || (callbackFailed && !isLoading ? "This link could not be verified. Sign in or request a new link." : null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -32,14 +35,16 @@ function LoginForm() {
       });
 
       if (error) {
-        setErrorMsg(error.message);
+        setErrorMsg(error.code === "email_not_confirmed"
+          ? "Confirm your email address before signing in."
+          : "Could not sign in. Check your email and password, then try again.");
       } else if (data.user) {
         // Check if user completed onboarding
         try {
           const res = await fetch("/api/onboarding");
           const onboardingData = await res.json();
 
-          if (onboardingData && !onboardingData.onboardingCompleted) {
+          if (res.ok && onboardingData.onboardingCompleted === false) {
             router.push("/onboarding");
             return;
           }
@@ -50,8 +55,8 @@ function LoginForm() {
         router.push(next);
         router.refresh();
       }
-    } catch (err: any) {
-      setErrorMsg(err.message || "An unexpected error occurred during sign in.");
+    } catch {
+      setErrorMsg("Could not sign in. Please try again.");
     } finally {
       setIsLoading(false);
     }
@@ -72,16 +77,17 @@ function LoginForm() {
       </CardHeader>
       <form onSubmit={handleSubmit}>
         <CardContent className="space-y-4">
-          {errorMsg && (
+          {visibleError && (
             <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-xs text-destructive flex items-start gap-2">
               <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-              <span>{errorMsg}</span>
+              <span>{visibleError}</span>
             </div>
           )}
 
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-foreground">Email Address</label>
+            <label htmlFor="login-email" className="text-xs font-medium text-foreground">Email Address</label>
             <Input
+              id="login-email"
               type="email"
               placeholder="sartorial@styleos.atelier"
               value={email}
@@ -94,7 +100,7 @@ function LoginForm() {
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-medium text-foreground">Password</label>
+              <label htmlFor="login-password" className="text-xs font-medium text-foreground">Password</label>
               <Link
                 href="/forgot-password"
                 className="text-[11px] text-muted-foreground hover:text-charcoal transition-colors"
@@ -103,6 +109,7 @@ function LoginForm() {
               </Link>
             </div>
             <Input
+              id="login-password"
               type="password"
               placeholder="••••••••"
               value={password}

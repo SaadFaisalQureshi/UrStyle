@@ -3,7 +3,9 @@ import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { authRepository } from "@/modules/authentication/repositories/authRepository";
 import { ScheduleOutfitSchema } from "@/modules/outfit-calendar/validations";
-import { TimeOfDay } from "@prisma/client";
+import { checkRateLimit } from "@/lib/rateLimit";
+import { handleApiError, BadRequestError } from "@/lib/apiError";
+import { Prisma, TimeOfDay } from "@prisma/client";
 
 export async function GET(request: NextRequest) {
   try {
@@ -21,12 +23,17 @@ export async function GET(request: NextRequest) {
     const startStr = searchParams.get("start");
     const endStr = searchParams.get("end");
 
-    const whereClause: any = { userId: user.id };
+    const whereClause: Prisma.CalendarEntryWhereInput = { userId: user.id };
 
-    if (startStr && endStr) {
+    if (startStr !== null || endStr !== null) {
+      const start = new Date(startStr ?? "");
+      const end = new Date(endStr ?? "");
+      if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || start > end) {
+        throw new BadRequestError("Enter a valid calendar date range");
+      }
       whereClause.scheduledDate = {
-        gte: new Date(startStr),
-        lte: new Date(endStr),
+        gte: start,
+        lte: end,
       };
     }
 
@@ -43,16 +50,12 @@ export async function GET(request: NextRequest) {
           },
         },
       },
-      orderBy: { scheduledDate: "asc" },
+      orderBy: [{ scheduledDate: "asc" }, { id: "asc" }],
     });
 
     return NextResponse.json({ entries });
-  } catch (err: any) {
-    console.error("Fetch calendar entries error:", err);
-    return NextResponse.json(
-      { error: err.message || "Failed to fetch calendar entries" },
-      { status: 500 }
-    );
+  } catch (err: unknown) {
+    return handleApiError(err, "Fetch calendar entries error");
   }
 }
 
@@ -66,6 +69,17 @@ export async function POST(request: NextRequest) {
 
     if (error || !user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const rl = await checkRateLimit(`calendar-create:${user.id}`, {
+      limit: 20,
+      windowMs: 60_000,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Too many calendar requests. Please wait a moment." },
+        { status: 429 }
+      );
     }
 
     await authRepository.ensureAppUser(user.id, user.email!);
@@ -93,7 +107,7 @@ export async function POST(request: NextRequest) {
         timeOfDay: validated.timeOfDay as TimeOfDay,
         occasion: validated.occasion || null,
         notes: validated.notes || null,
-        isWorn: false,
+        isWorn: validated.isWorn,
       },
       include: {
         outfit: {
@@ -109,12 +123,7 @@ export async function POST(request: NextRequest) {
     });
 
     return NextResponse.json(entry, { status: 201 });
-  } catch (err: any) {
-    console.error("Schedule calendar entry error:", err);
-    const isClientError = err.name === "ZodError";
-    return NextResponse.json(
-      { error: err.message || "Failed to schedule outfit" },
-      { status: isClientError ? 400 : 500 }
-    );
+  } catch (err: unknown) {
+    return handleApiError(err, "Schedule calendar entry error");
   }
 }

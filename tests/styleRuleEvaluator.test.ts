@@ -27,7 +27,6 @@ function createMockItem(overrides: Partial<WardrobeItemDto>): WardrobeItemDto {
     imageUrl: overrides.imageUrl || null,
     thumbnailUrl: overrides.thumbnailUrl || null,
     storagePath: overrides.storagePath || null,
-    isArchived: overrides.isArchived || false,
     isFavorite: overrides.isFavorite || false,
     wearCount: overrides.wearCount || 0,
     lastWornAt: overrides.lastWornAt || null,

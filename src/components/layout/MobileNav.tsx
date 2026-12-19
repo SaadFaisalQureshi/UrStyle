@@ -2,13 +2,12 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { navigationItems } from "./Sidebar";
 import { X, ChevronRight, Box, LogOut, Loader2 } from "lucide-react";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { createClient } from "@/lib/supabase/client";
 
 export interface MobileNavProps {
   isOpen: boolean;
@@ -17,23 +16,23 @@ export interface MobileNavProps {
 
 export function MobileNav({ isOpen, onClose }: MobileNavProps) {
   const pathname = usePathname();
-  const router = useRouter();
   const [isSigningOut, setIsSigningOut] = useState(false);
+
+  const [signOutError, setSignOutError] = useState(false);
 
   if (!isOpen) return null;
 
   const handleSignOut = async () => {
     setIsSigningOut(true);
+    setSignOutError(false);
     try {
-      const supabase = createClient();
-      await supabase.auth.signOut();
-    } catch {}
-    try {
-      await fetch("/api/auth/signout", { method: "POST" });
-    } catch {}
-    onClose();
-    router.push("/login");
-    router.refresh();
+      const response = await fetch("/api/auth/signout", { method: "POST" });
+      if (!response.ok) throw new Error("Sign-out request failed");
+      window.location.replace("/login");
+    } catch {
+      setSignOutError(true);
+      setIsSigningOut(false);
+    }
   };
 
   return (
@@ -56,6 +55,7 @@ export function MobileNav({ isOpen, onClose }: MobileNavProps) {
               <button
                 onClick={onClose}
                 className="p-1.5 rounded-lg border border-border text-muted-foreground hover:text-foreground transition-colors"
+                aria-label="Close navigation"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -93,41 +93,31 @@ export function MobileNav({ isOpen, onClose }: MobileNavProps) {
           </nav>
 
           <div className="pt-2">
-            <Link href="/studio" onClick={onClose}>
-              <Button variant="outline" className="w-full gap-2 text-xs">
-                <Box className="h-3.5 w-3.5 text-beige-600" />
-                <span>Launch 3D Virtual Studio</span>
-              </Button>
+            <Link href="/studio" onClick={onClose}
+              className={cn(buttonVariants({ variant: "outline" }), "w-full gap-2 text-xs")}
+            >
+              <Box className="h-3.5 w-3.5 text-beige-600" />
+              <span>Launch 3D Virtual Studio</span>
             </Link>
           </div>
         </div>
 
-        {/* User Card with Sign Out */}
-        <div className="pt-6 border-t border-border/60 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="h-8 w-8 rounded-full bg-charcoal text-white font-serif text-xs flex items-center justify-center">
-              JL
-            </div>
-            <div>
-              <p className="text-xs font-medium text-foreground">Julian Laurent</p>
-              <p className="text-[10px] text-muted-foreground font-mono">
-                Atelier Member
-              </p>
-            </div>
-          </div>
-
-          <button
+        <div className="pt-6 border-t border-border/60">
+          {signOutError && <p role="alert" className="mb-2 text-xs text-destructive">Could not sign out. Please try again.</p>}
+          <Button
+            variant="outline"
+            size="sm"
             onClick={handleSignOut}
             disabled={isSigningOut}
-            className="p-2 rounded-lg border border-border text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
-            title="Sign Out"
+            className="w-full gap-2 text-muted-foreground hover:text-destructive"
           >
             {isSigningOut ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
               <LogOut className="h-4 w-4" />
             )}
-          </button>
+            Sign out
+          </Button>
         </div>
       </div>
     </div>

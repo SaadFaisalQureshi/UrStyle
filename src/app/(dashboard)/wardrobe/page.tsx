@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, Suspense } from "react";
+import { wardrobeImageSrc } from "@/lib/wardrobeImage";
+import React, { useState, useEffect, useCallback, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { Header } from "@/components/layout/Header";
 import { Button } from "@/components/ui/button";
@@ -77,10 +78,11 @@ function WardrobePageContent() {
   }, [searchParams]);
 
   // Data state
-  const [items, setItems] = useState<any[]>([]);
+  const [items, setItems] = useState<GarmentDetailsData[]>([]);
   const [totalCount, setTotalCount] = useState<number>(0);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const activeFetch = useRef<AbortController>();
 
   // Modals & Drawers state
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
@@ -91,7 +93,10 @@ function WardrobePageContent() {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
   // Fetch items from backend
-  const fetchItems = useCallback(async () => {
+  const fetchItems = useCallback(async (offset = 0) => {
+    activeFetch.current?.abort();
+    const controller = new AbortController();
+    activeFetch.current = controller;
     setIsLoading(true);
     setError(null);
     try {
@@ -104,19 +109,20 @@ function WardrobePageContent() {
       if (searchQuery.trim()) params.append("search", searchQuery.trim());
       params.append("sortBy", sortBy);
       params.append("limit", "100");
+      params.append("offset", String(offset));
 
-      const res = await fetch(`/api/wardrobe?${params.toString()}`);
+      const res = await fetch(`/api/wardrobe?${params.toString()}`, { signal: controller.signal });
       if (!res.ok) {
         throw new Error("Failed to load wardrobe pieces");
       }
       const data = await res.json();
-      setItems(data.items || []);
+      if (controller.signal.aborted) return;
+      setItems((previous) => offset === 0 ? data.items : [...previous, ...data.items]);
       setTotalCount(data.total || 0);
-    } catch (err: any) {
-      console.error("Wardrobe fetch error:", err);
-      setError(err.message || "Failed to load wardrobe");
+    } catch (err: unknown) {
+      if (!controller.signal.aborted) setError("Failed to load wardrobe pieces");
     } finally {
-      setIsLoading(false);
+      if (!controller.signal.aborted) setIsLoading(false);
     }
   }, [
     activeCategory,
@@ -129,7 +135,8 @@ function WardrobePageContent() {
   ]);
 
   useEffect(() => {
-    fetchItems();
+    void fetchItems();
+    return () => activeFetch.current?.abort();
   }, [fetchItems]);
 
   // When active category changes, reset subcategory to ALL
@@ -155,36 +162,42 @@ function WardrobePageContent() {
       )
     );
     if (selectedGarment && selectedGarment.id === id) {
-      setSelectedGarment({ ...selectedGarment, isFavorite: nextFavorite } as any);
+      setSelectedGarment({ ...selectedGarment, isFavorite: nextFavorite });
     }
 
     try {
-      await fetch(`/api/wardrobe/${id}`, {
+      const response = await fetch(`/api/wardrobe/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isFavorite: nextFavorite }),
       });
+      if (!response.ok) {
+        throw new Error("Could not save favorite status");
+      }
     } catch (err) {
       console.error("Failed to toggle favorite:", err);
+      setSelectedGarment((garment) =>
+        garment?.id === id ? { ...garment, isFavorite: target.isFavorite } : garment
+      );
       // Revert on error
       fetchItems();
     }
   };
 
   // Open garment details drawer
-  const handleCardClick = (garment: any) => {
+  const handleCardClick = (garment: GarmentDetailsData) => {
     setSelectedGarment(garment);
     setIsDrawerOpen(true);
   };
 
   // Open edit modal
-  const handleEditItem = (garment: any) => {
+  const handleEditItem = (garment: GarmentDetailsData) => {
     setIsDrawerOpen(false);
     setFormMode("edit");
     setEditingItem({
       id: garment.id,
       name: garment.name,
-      category: garment.category,
+      category: garment.category as GarmentFormData["category"],
       subCategory: garment.subCategory,
       brand: garment.brand || "",
       size: garment.size || "",
@@ -213,7 +226,7 @@ function WardrobePageContent() {
   };
 
   // Item updated handler
-  const handleItemUpdated = (updated: any) => {
+  const handleItemUpdated = (updated: GarmentDetailsData) => {
     setItems((prev) =>
       prev.map((item) => (item.id === updated.id ? { ...item, ...updated } : item))
     );
@@ -264,7 +277,7 @@ function WardrobePageContent() {
             <Button
               variant="outline"
               size="sm"
-              onClick={fetchItems}
+              onClick={() => fetchItems()}
               disabled={isLoading}
               className="gap-2 text-xs border-border hover:bg-atelier-100"
             >
@@ -367,7 +380,7 @@ function WardrobePageContent() {
             {/* Sort Dropdown */}
             <select
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as any)}
+              onChange={(e) => setSortBy(e.target.value as "recently_added" | "most_worn" | "name" | "brand")}
               className="h-8 px-2.5 rounded-lg border border-border/80 bg-card text-xs font-medium text-foreground focus:outline-none focus:border-charcoal/40 shadow-subtle"
             >
               <option value="recently_added">Recently Added</option>
@@ -589,6 +602,11 @@ function WardrobePageContent() {
             <GarmentCardSkeleton key={idx} />
           ))}
         </div>
+      ) : error ? (
+        <div role="alert" className="flex items-center gap-3 text-sm text-destructive">
+          <p>{error}</p>
+          <Button variant="outline" onClick={() => fetchItems()}>Try Again</Button>
+        </div>
       ) : items.length > 0 ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 gap-4 sm:gap-6">
           {items.map((garment) => (
@@ -604,7 +622,7 @@ function WardrobePageContent() {
               colorSecondary={garment.colorSecondary}
               formality={garment.formality}
               wearCount={garment.wearCount}
-              imageUrl={garment.imageUrl}
+              imageUrl={wardrobeImageSrc(garment)}
               status={garment.status}
               isFavorite={garment.isFavorite}
               onFavoriteToggle={handleToggleFavorite}
@@ -632,6 +650,11 @@ function WardrobePageContent() {
                 }
           }
         />
+      )}
+      {!isLoading && !error && items.length < totalCount && (
+        <div className="flex justify-center">
+          <Button variant="outline" onClick={() => fetchItems(items.length)}>Load More</Button>
+        </div>
       )}
 
       {/* Add / Edit Garment Modal */}

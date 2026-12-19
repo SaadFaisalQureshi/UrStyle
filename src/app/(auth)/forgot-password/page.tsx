@@ -2,7 +2,8 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
 import { createClient } from "@/lib/supabase/client";
@@ -28,12 +29,12 @@ export default function ForgotPasswordPage() {
       });
 
       if (error) {
-        setErrorMsg(error.message);
+        setErrorMsg("Could not request a recovery email. Please wait and try again.");
       } else {
         setIsSuccess(true);
       }
-    } catch (err: any) {
-      setErrorMsg(err.message || "Failed to dispatch password recovery email.");
+    } catch {
+      setErrorMsg("Could not request a recovery email. Please try again.");
     } finally {
       setIsLoading(false);
     }
@@ -67,11 +68,11 @@ export default function ForgotPasswordPage() {
             </p>
           </div>
           <div className="pt-4">
-            <Link href="/login">
-              <Button variant="outline" size="sm" className="gap-2 text-xs">
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Return to Sign In</span>
-              </Button>
+            <Link href="/login"
+              className={cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-2 text-xs")}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Return to Sign In</span>
             </Link>
           </div>
         </CardContent>
@@ -86,8 +87,9 @@ export default function ForgotPasswordPage() {
             )}
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-foreground">Email Address</label>
+              <label htmlFor="forgot-password-email" className="text-xs font-medium text-foreground">Email Address</label>
               <Input
+                id="forgot-password-email"
                 type="email"
                 placeholder="sartorial@styleos.atelier"
                 value={email}

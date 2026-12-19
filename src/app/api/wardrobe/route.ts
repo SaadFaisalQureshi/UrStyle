@@ -6,6 +6,7 @@ import {
   WardrobeQueryFilterSchema,
 } from "@/modules/digital-wardrobe/validations";
 import { authRepository } from "@/modules/authentication/repositories/authRepository";
+import { handleApiError } from "@/lib/apiError";
 
 export async function GET(request: NextRequest) {
   try {
@@ -32,7 +33,7 @@ export async function GET(request: NextRequest) {
       style: searchParams.get("style") || undefined,
       color: searchParams.get("color") || undefined,
       search: searchParams.get("search") || undefined,
-      sortBy: (searchParams.get("sortBy") as any) || "recently_added",
+      sortBy: searchParams.get("sortBy") || "recently_added",
       isFavorite: searchParams.has("isFavorite")
         ? searchParams.get("isFavorite") === "true"
         : undefined,
@@ -44,11 +45,8 @@ export async function GET(request: NextRequest) {
     const result = await wardrobeService.listItems(user.id, filters);
 
     return NextResponse.json(result);
-  } catch (err: any) {
-    return NextResponse.json(
-      { error: err.message || "Failed to fetch wardrobe items" },
-      { status: 500 }
-    );
+  } catch (err: unknown) {
+    return handleApiError(err, "Fetch wardrobe items error");
   }
 }
 
@@ -72,10 +70,7 @@ export async function POST(request: NextRequest) {
     const created = await wardrobeService.addItem(user.id, validatedData);
 
     return NextResponse.json(created, { status: 201 });
-  } catch (err: any) {
-    return NextResponse.json(
-      { error: err.message || "Failed to create wardrobe item" },
-      { status: 400 }
-    );
+  } catch (err: unknown) {
+    return handleApiError(err, "Create wardrobe item error");
   }
 }

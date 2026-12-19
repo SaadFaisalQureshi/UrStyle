@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { ScheduleOutfitSchema } from "../src/modules/outfit-calendar/validations/index.ts";
+import { MarkOutfitWornSchema, ScheduleOutfitSchema, UpdateCalendarEntrySchema } from "../src/modules/outfit-calendar/validations/index.ts";
+import { CalendarRepository } from "../src/modules/outfit-calendar/repositories/calendarRepository.ts";
+import { prisma } from "../src/lib/prisma.ts";
+import { localCalendarDate } from "../src/lib/calendarDate.ts";
 import { CreateCollectionSchema } from "../src/modules/collections/validations/index.ts";
 import { UpdateProfileSchema } from "../src/modules/user-profile/validations/index.ts";
 
@@ -18,6 +21,38 @@ test("Calendar Entry: Validates a scheduled outfit payload", () => {
   assert.equal(parsed.outfitId, "123e4567-e89b-12d3-a456-426614174000");
   assert.equal(parsed.timeOfDay, "MORNING");
   assert.equal(parsed.occasion, "Architecture Keynote");
+  assert.equal(parsed.isWorn, false);
+  assert.equal(ScheduleOutfitSchema.parse({ ...validEntry, isWorn: true }).isWorn, true);
+  assert.equal(UpdateCalendarEntrySchema.parse({ notes: "Bring a jacket" }).isWorn, undefined);
+});
+
+test("Calendar Entry: Preserves the selected local date", () => {
+  assert.equal(localCalendarDate(new Date(2026, 11, 7, 0, 0)), "2026-12-07");
+  assert.equal(localCalendarDate(new Date(2027, 0, 1, 23, 59)), "2027-01-01");
+});
+
+test("Mark worn reuses an owned plan and leaves an existing worn entry unchanged", async (t) => {
+  const existing = { id: "plan", userId: "owner", isWorn: false, notes: "Keep this note" };
+  const tx = {
+    outfit: { findFirst: async ({ where }: { where: { userId: string } }) =>
+      where.userId === "owner" ? { id: "outfit", occasion: "WORK" } : null },
+    calendarEntry: {
+      findMany: async () => [existing],
+      update: async ({ where, data }: { where: { id: string; userId: string }; data: { isWorn: boolean } }) => {
+        assert.deepEqual(where, { id: "plan", userId: "owner" });
+        Object.assign(existing, data);
+        return existing;
+      },
+    },
+  };
+  t.mock.method(prisma, "$transaction", async (callback: (client: typeof tx) => Promise<unknown>) => callback(tx));
+  const update = t.mock.method(tx.calendarEntry, "update");
+  const repository = new CalendarRepository();
+  assert.deepEqual(await repository.markWorn("owner", "outfit", "2026-12-12"), { ...existing, isWorn: true });
+  assert.equal((await repository.markWorn("owner", "outfit", "2026-12-12")).id, "plan");
+  assert.equal(update.mock.callCount(), 1);
+  await assert.rejects(repository.markWorn("other-user", "outfit", "2026-12-12"), /Outfit not found/);
+  assert.equal(MarkOutfitWornSchema.safeParse({ outfitId: "123e4567-e89b-12d3-a456-426614174000", date: "2026-02-30" }).success, false);
 });
 
 test("Calendar Entry: Rejects non-UUID outfit ID and invalid ISO date strings", () => {

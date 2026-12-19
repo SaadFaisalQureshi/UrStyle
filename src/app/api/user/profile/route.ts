@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { authRepository } from "@/modules/authentication/repositories/authRepository";
 import { UpdateProfileSchema } from "@/modules/user-profile/validations";
+import { handleApiError } from "@/lib/apiError";
 
 export async function GET() {
   try {
@@ -29,12 +30,8 @@ export async function GET() {
       },
       profile: profile || null,
     });
-  } catch (err: any) {
-    console.error("Get profile error:", err);
-    return NextResponse.json(
-      { error: err.message || "Failed to fetch profile" },
-      { status: 500 }
-    );
+  } catch (err: unknown) {
+    return handleApiError(err, "Get profile error");
   }
 }
 
@@ -67,12 +64,7 @@ export async function PATCH(request: NextRequest) {
     });
 
     return NextResponse.json({ success: true, profile: updated });
-  } catch (err: any) {
-    console.error("Update profile error:", err);
-    const isClientError = err.name === "ZodError";
-    return NextResponse.json(
-      { error: err.message || "Failed to update profile" },
-      { status: isClientError ? 400 : 500 }
-    );
+  } catch (err: unknown) {
+    return handleApiError(err, "Update profile error");
   }
 }

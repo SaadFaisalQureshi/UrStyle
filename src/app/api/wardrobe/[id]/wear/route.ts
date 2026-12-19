@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { wardrobeService } from "@/modules/digital-wardrobe/services/wardrobeService";
+import { handleApiError } from "@/lib/apiError";
 
 interface RouteParams {
   params: {
@@ -24,10 +25,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const updated = await wardrobeService.getItem(params.id, user.id);
 
     return NextResponse.json(updated);
-  } catch (err: any) {
-    return NextResponse.json(
-      { error: err.message || "Failed to log wear count" },
-      { status: 400 }
-    );
+  } catch (err: unknown) {
+    return handleApiError(err, "Log wear count error");
   }
 }

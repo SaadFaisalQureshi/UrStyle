@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { authRepository } from "@/modules/authentication/repositories/authRepository";
 import { userProfileRepository } from "@/modules/user-profile/repositories/userProfileRepository";
+import { handleApiError } from "@/lib/apiError";
 import {
   OnboardingStep1Schema,
   OnboardingStep2Schema,
@@ -36,11 +37,8 @@ export async function GET() {
       onboardingStep: profile?.onboardingStep || 1,
       onboardingCompleted: profile?.onboardingCompleted || false,
     });
-  } catch (err: any) {
-    return NextResponse.json(
-      { error: err.message || "Failed to load onboarding status" },
-      { status: 500 }
-    );
+  } catch (err: unknown) {
+    return handleApiError(err, "Fetch onboarding status error");
   }
 }
 
@@ -137,10 +135,7 @@ export async function POST(request: NextRequest) {
       { error: "Invalid onboarding action" },
       { status: 400 }
     );
-  } catch (err: any) {
-    return NextResponse.json(
-      { error: err.message || "Failed to persist onboarding" },
-      { status: 400 }
-    );
+  } catch (err: unknown) {
+    return handleApiError(err, "Onboarding persistence error");
   }
 }
